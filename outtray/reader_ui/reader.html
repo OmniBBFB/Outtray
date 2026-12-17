@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<link rel="icon" href="/ui/icon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ doc.title ~ ' · ' if doc else '' }}Outtray Reader</title>
+<link rel="stylesheet" href="/ui/reader.css">
+<script src="/ui/reader.js" defer></script>
+<header>
+<a href="/" class="brand">◩　Outtray <em>Reader</em></a>
+{% if doc %}
+<select id="revision" aria-label="报告版本">
+{% for v in versions %}<option value="{{ v.rev }}" {{ 'selected' if v.rev == doc.rev }}>{{ '当前 · ' if v.rev == current }}{{ v.created }} · {{ v.rev[:7] }}</option>{% endfor %}
+</select>
+<button id="note-add">＋ 批注</button>
+<button id="help" aria-label="键盘操作">?</button>
+<progress id="progress" value="{{ doc.fraction }}" max="1"></progress>
+{% endif %}
+</header>
+{% if not doc %}
+<main class="shelf">
+<small>OUTTRAY　/　READER</small>
+<h1>报告书架</h1>
+<input id="search" type="search" placeholder="按标题查找报告　/" aria-label="搜索标题">
+{% for key, paths in conflicts.items() %}
+<details open><summary>报告 ID 重复 · {{ key }}</summary>{% for p in paths %}<div>{{ p }}</div>{% endfor %}</details>
+{% endfor %}
+{% for item in items %}
+<a class="card" href="/r/{{ item.report }}">
+<small>{{ item.created[:10] }}</small>
+<strong>{{ item.title }}</strong>
+<small>{{ (item.fraction*100)|round|int }}%　↗</small>
+</a>
+{% else %}<p>尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。</p>{% endfor %}
+</main>
+{% else %}
+<main class="reading" data-state="/state/{{ doc.report }}/{{ doc.rev }}">
+<nav><small>目录</small><div id="toc"></div></nav>
+<article id="report">
+<small>{{ doc.created }}　/　{{ '当前版本' if doc.rev == current else '历史版本' }}</small>
+<h1>{{ doc.title }}</h1>
+{{ doc.html | safe }}
+</article>
+<aside>
+<small>本版批注</small>
+<p id="tip">选中章节文字，按 a 添加批注。</p>
+<div id="notes">{% for note in notes %}
+<div class="note" data-id="{{ note.id }}" data-block="{{ note.block }}" data-start="{{ note.start }}"><button class="quote">{{ note.quote }}</button><p>{{ note.body }}</p><button class="remove">删除</button></div>
+{% endfor %}</div>
+</aside>
+</main>
+<dialog id="editor">
+<strong>添加批注</strong>
+<blockquote id="quote"></blockquote>
+<textarea rows="5" id="note-text" aria-label="批注内容" placeholder="写下想法，留空则仅高亮"></textarea>
+<button id="cancel">取消</button> <button id="note-save">保存</button>
+</dialog>
+<dialog id="guide">j / k　上下滚动<br>d / u　滚动半屏<br>gg / G　顶部 / 底部<br>[ / ]　上一节 / 下一节<br>a　批注所选文字<br>Esc　关闭<br><button id="close-help">知道了</button></dialog>
+{% endif %}
+</html>

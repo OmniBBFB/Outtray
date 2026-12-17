@@ -1,0 +1,138 @@
+const el = id => document.getElementById(id);
+const all = query => [...document.querySelectorAll(query)];
+
+if (el('search')) {
+  el('search').oninput = event => {
+    for (const a of all('.card')) a.hidden = !a.textContent.toLowerCase().includes(event.target.value.toLowerCase());
+  };
+  document.onkeydown = e => { if (e.key === '/' && e.target !== el('search')) { e.preventDefault(); el('search').focus(); } };
+} else {
+  initReader();
+}
+
+function initReader() {
+  const blocks = all('#report section[id]');
+  const state = document.querySelector('main').dataset.state;
+  async function send(path, body, method = 'POST') {
+    const response = await fetch(state + path, {
+      method, keepalive: true, headers: {'Content-Type': 'application/json','X-Outtray': 'reader'},
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw Error(response.status);
+    return response.json();
+  }
+  el('revision').onchange = e => location.search = '?v=' + e.target.value;
+  blocks.forEach((block,i) => {
+    const a = document.createElement('a');
+    a.href = '#' + encodeURIComponent(block.id);
+    a.textContent = block.querySelector('h1,h2,h3,h4')?.textContent || '章节 ' + (i+1);
+    el('toc').append(a);
+  });
+
+  const progress = el('progress');
+  const height = () => document.documentElement.scrollHeight - innerHeight;
+  if (!location.hash) scrollTo(0, progress.value * height());
+  let timer;
+  function save() {
+    clearTimeout(timer);
+    timer = null;
+    send('/position', {fraction: progress.value}).catch(() => el('tip').textContent = '阅读进度暂未同步');
+  }
+  window.onscroll = () => {
+    progress.value = height() > 0 ? scrollY / height() : 1;
+    clearTimeout(timer);
+    timer = setTimeout(save, 250);
+  };
+  window.addEventListener('pagehide', () => { if(timer) save(); });
+
+  const ranges = new Map();
+  function paint() {
+    if (CSS.highlights) CSS.highlights.set('notes', new Highlight(...ranges.values()));
+  }
+  function bind(note) {
+    const quote = note.querySelector('.quote');
+    const block = el(note.dataset.block);
+    if (block && blocks.includes(block)) {
+      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let start = Number(note.dataset.start), end = start + quote.textContent.length;
+      const range = new Range();
+      while (walk.nextNode()) {
+        const n = walk.currentNode;
+        if (start >= 0 && start < n.length) range.setStart(n, start);
+        if (end <= n.length) {
+          range.setEnd(n, end);
+          if (range.toString() === quote.textContent) ranges.set(note, range);
+          break;
+        }
+        start -= n.length; end -= n.length;
+      }
+      quote.onclick = () => {
+        const r = ranges.get(note);
+        if (r) scrollBy(0, r.getBoundingClientRect().top - innerHeight / 3);
+        else block.scrollIntoView();
+      };
+    }
+    note.querySelector('.remove').onclick = async () => {
+      if (!confirm('删除这条批注？')) return;
+      try {
+        await send('/notes/' + note.dataset.id, undefined, 'DELETE');
+        note.remove(); ranges.delete(note); paint();
+      } catch { alert('删除失败，请重试'); }
+    };
+  }
+  all('.note').forEach(bind);
+  paint();
+  let draft;
+  function add() {
+    const sel = getSelection();
+    if (sel.rangeCount && !sel.isCollapsed) {
+      const range = sel.getRangeAt(0);
+      const block = blocks.find(b => b.contains(range.commonAncestorContainer));
+      if (block && range.toString().trim() && range.toString().length <= 4000) {
+        const pre = range.cloneRange();
+        pre.selectNodeContents(block);
+        pre.setEnd(range.startContainer, range.startOffset);
+        draft = {block: block.id, start: pre.toString().length, quote: range.toString()};
+        el('quote').textContent = draft.quote;
+        el('editor').showModal(); el('note-text').focus();
+        return;
+      }
+    }
+    alert('请在同一章节内选择 1 到 4000 个字符。');
+  }
+  el('note-add').onmousedown = e => e.preventDefault();
+  el('note-add').onclick = add;
+  el('cancel').onclick = () => el('editor').close();
+  el('note-save').onclick = async () => {
+    draft.body = el('note-text').value;
+    el('note-save').disabled = true;
+    try {
+      const {id} = await send('/notes', draft);
+      const note = document.createElement('div');
+      note.className = 'note';
+      Object.assign(note.dataset, {id, block:draft.block, start:draft.start});
+      note.innerHTML = '<button class="quote"></button><p></p><button class="remove">删除</button>';
+      note.firstChild.textContent = draft.quote;
+      note.querySelector('p').textContent = draft.body;
+      el('notes').append(note);
+      bind(note); paint();
+      el('note-text').value = '';
+      el('editor').close();
+    } catch { alert('批注未保存，请检查连接或文字长度'); }
+    finally { el('note-save').disabled = false; }
+  };
+  el('help').onclick = () => el('guide').showModal();
+  el('close-help').onclick = () => el('guide').close();
+  let lastG = 0;
+  document.onkeydown = e => {
+    if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector('dialog[open]') || e.target.matches('input,textarea,select')) return;
+    const jumps = {j:80,k:-80,d:innerHeight/2,u:-innerHeight/2};
+    if (Object.hasOwn(jumps,e.key)) scrollBy(0,jumps[e.key]);
+    if (e.key === 'G') scrollTo(0,height());
+    if (e.key === 'g') { if (Date.now()-lastG<600) scrollTo(0,0); lastG=Date.now(); }
+    if (e.key === 'a') add();
+    if (e.key === '?') el('guide').showModal();
+    if (e.key === ']') blocks.find(b => b.getBoundingClientRect().top > 100)?.scrollIntoView();
+    if (e.key === '[') blocks.findLast(b => b.getBoundingClientRect().top < 90)?.scrollIntoView();
+  };
+}
