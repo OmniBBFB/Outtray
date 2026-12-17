@@ -12,6 +12,7 @@ from urllib.parse import quote
 from . import opener, storage
 
 BASE = "http://127.0.0.1:8766"
+OPEN_PREFIX = BASE + "/open/"
 
 
 def link(root: Path, path: Path) -> str:
@@ -24,7 +25,7 @@ def link(root: Path, path: Path) -> str:
     if handler["reader"] and (key := report_id(path)):
         return f"{BASE}/r/{key}"
     uri = opener.make_uri(root, path)
-    return BASE + "/open/" + uri.removeprefix("outtray://bundle/")
+    return OPEN_PREFIX + uri.removeprefix("outtray://bundle/")
 
 
 def application(root: Path, data: Path):
@@ -143,7 +144,12 @@ def main():
                     "报告未通过 Reader 契约校验，请检查 UTF-8、title、meta、article 与 section id"
                 )
         case "open":
-            if a.target.startswith("outtray:"):
+            if a.target.startswith(OPEN_PREFIX):
+                uri = "outtray://bundle/" + a.target.removeprefix(OPEN_PREFIX)
+                path = opener.resolve_uri(root, uri)
+            elif a.target.lower().startswith(("http:", "https:")):
+                raise ValueError("仅支持本机 Outtray 交付链接")
+            elif a.target.startswith("outtray:"):
                 path = opener.resolve_uri(root, a.target)
             else:
                 path = Path(a.target).resolve(strict=True)
