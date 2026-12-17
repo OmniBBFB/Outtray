@@ -83,7 +83,7 @@ def parse(path: Path):
     ):
         return
     key = ident.get("content", "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key):
+    if key == "REPLACE_WITH_UUID" or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key):
         return
     sections = soup.article.find_all("section")
     ids = [s.get("id", "") for s in sections]

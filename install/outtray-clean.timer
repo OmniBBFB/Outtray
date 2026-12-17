@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh Outtray shortcuts at midnight
+[Timer]
+OnCalendar=*-*-* 00:00:00
+Persistent=true
+[Install]
+WantedBy=timers.target

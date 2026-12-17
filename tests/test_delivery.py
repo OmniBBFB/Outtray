@@ -1,0 +1,78 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from outtray import opener, storage
+from outtray.cli import BASE, application, link
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    root = tmp_path / "outputs"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    b = storage.create(root, "example", "示例")
+    client = TestClient(
+        application(root, tmp_path / "db"), base_url=BASE, follow_redirects=False
+    )
+    return root, b, client
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["A 空格#100%.md", "示例.ts", "media.mp4", "table.csv", "entry.html", "file.pdf"],
+)
+def test_move(setup, name):
+    root, b, client = setup
+    path = b / name
+    path.write_text("plain")
+    url = link(root, path)
+    uri = opener.make_uri(root, path)
+    bid = (b / ".outtray-id").read_text().strip()
+    dest = storage.move(root, bid, "new", b.name)
+    result = client.get(url)
+    if name.endswith((".html", ".pdf")):
+        assert result.status_code == 307
+        assert "8767/agent/new/" in result.headers["location"]
+    else:
+        assert result.status_code == 200 and uri in result.text
+    assert opener.resolve_uri(root, uri) == dest / name
+
+
+def test_report_move_and_conflict(setup):
+    root, b, client = setup
+    p = b / "index.html"
+    p.write_text(
+        '<meta name="outtray:report" content="1"><meta name="outtray:id" content="one"><title>T</title><article><section id="x">Hello</section></article>'
+    )
+    url = link(root, p)
+    assert url == BASE + "/r/one"
+    assert client.get(url).status_code == 200
+    renamed = p.rename(b / "report.html")
+    assert link(root, renamed) == url
+    p.write_bytes(renamed.read_bytes())
+    assert client.get(url).status_code == 409
+
+
+def test_registered_handler_opt_in(tmp_path, monkeypatch):
+    root = tmp_path / "outputs"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg = tmp_path / "outtray/handlers.toml"
+    cfg.parent.mkdir()
+    cfg.write_text(
+        '[[handlers]]\nname="lesson"\nskill="lesson"\nroot="course"\nreader=true\nidentity="opaque"\n'
+    )
+    b = root / "course/math/lesson"
+    b.mkdir(parents=True)
+    md = b / "note.md"
+    md.write_text("example")
+    (b / ".outtray-id").write_text("f" * 32)
+    report = b / "index.html"
+    report.write_text(
+        '<meta name="outtray:report" content="1"><meta name="outtray:id" content="lesson"><title>T</title><article><section id="x">Hello</section></article>'
+    )
+    c = TestClient(application(root, tmp_path / "db"), base_url=BASE)
+    assert c.get(link(root, report)).status_code == 200
+    with pytest.raises(FileNotFoundError):
+        opener.make_uri(root, md)
+    cfg.write_text(cfg.read_text().replace("opaque", "native"))
+    assert opener.resolve_uri(root, opener.make_uri(root, md)) == md

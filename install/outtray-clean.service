@@ -1,0 +1,5 @@
+[Unit]
+Description=Remove expired Outtray shortcuts
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/outtray clean

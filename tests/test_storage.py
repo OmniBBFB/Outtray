@@ -65,7 +65,9 @@ def test_cleanup(root, monkeypatch):
 def test_dispatch(root):
     path = root.parent / "config/outtray/handlers.toml"
     path.parent.mkdir(parents=True)
-    path.write_text('[[handlers]]\nname="course"\nskill="bilibili-render-pdf"\nroot="shizhi"\nreader=true')
+    path.write_text(
+        '[[handlers]]\nname="course"\nskill="bilibili-render-pdf"\nroot="shizhi"\nreader=true'
+    )
     special = s.dispatch(root, "course")
     assert special["identity"] == "opaque" and special["reader"]
     assert s.dispatch(root, "bilibili-render-pdf") == special

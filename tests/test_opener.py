@@ -1,11 +1,8 @@
-import sys
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from outtray import opener
-
 
 ID = "0123456789abcdef0123456789abcdef"
 PREFIX = f"outtray://bundle/{ID}/"
@@ -17,21 +14,27 @@ def bundle(tmp_path, monkeypatch):
     path.mkdir(parents=True)
     (path / ".outtray-id").write_text(ID + "\n")
 
-    def locate(root, identifier):
-        if identifier != ID:
-            raise FileNotFoundError
-        return next(root.glob("agent/*/*/.outtray-id")).parent
-
-    monkeypatch.setitem(sys.modules, "outtray.storage", SimpleNamespace(locate=locate))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     return path
 
 
-@pytest.mark.parametrize(("name", "mode"), [
-    ("README.MD", "nvim"), ("+q;echo $HOME.py", "nvim"), ("main.ts", "nvim"),
-    ("表格.JSON", "terminal"), ("foo.jsonl", "terminal"), ("x.csv", "terminal"),
-    ("a.mp4", "terminal"), ("x.wav", "terminal"), ("file.xyz", "terminal"),
-    ("图.svg", "browser"), ("100% #?.PDF", "browser"), ("app.html", "browser"),
-])
+@pytest.mark.parametrize(
+    ("name", "mode"),
+    [
+        ("README.MD", "nvim"),
+        ("+q;echo $HOME.py", "nvim"),
+        ("main.ts", "nvim"),
+        ("表格.JSON", "terminal"),
+        ("foo.jsonl", "terminal"),
+        ("x.csv", "terminal"),
+        ("a.mp4", "terminal"),
+        ("x.wav", "terminal"),
+        ("file.xyz", "terminal"),
+        ("图.svg", "browser"),
+        ("100% #?.PDF", "browser"),
+        ("app.html", "browser"),
+    ],
+)
 def test_launch(tmp_path, bundle, name, mode, monkeypatch):
     popen = Mock()
     monkeypatch.setattr(opener.subprocess, "Popen", popen)
@@ -65,13 +68,27 @@ def test_move_and_shortcut(tmp_path, bundle):
     assert opener.kind(moved) == "terminal"
 
 
-@pytest.mark.parametrize("uri", [
-    "file:///etc/passwd", "outtray://bundle/../a", PREFIX + "../secret",
-    PREFIX + "%2e%2e/secret", PREFIX + ".outtray-id", PREFIX + "a//b",
-    PREFIX + "/etc/passwd", PREFIX + "a%2fb", PREFIX + "a\\b", PREFIX + "a%00",
-    PREFIX + "a?cmd=ls", PREFIX + "a#b", PREFIX + "%ff", PREFIX + "%ZZ",
-    PREFIX + "link", PREFIX + "linkdir/.outtray-id",
-])
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "file:///etc/passwd",
+        "outtray://bundle/../a",
+        PREFIX + "../secret",
+        PREFIX + "%2e%2e/secret",
+        PREFIX + ".outtray-id",
+        PREFIX + "a//b",
+        PREFIX + "/etc/passwd",
+        PREFIX + "a%2fb",
+        PREFIX + "a\\b",
+        PREFIX + "a%00",
+        PREFIX + "a?cmd=ls",
+        PREFIX + "a#b",
+        PREFIX + "%ff",
+        PREFIX + "%ZZ",
+        PREFIX + "link",
+        PREFIX + "linkdir/.outtray-id",
+    ],
+)
 def test_invalid_uri(tmp_path, bundle, uri):
     (bundle / "link").symlink_to(tmp_path)
     (bundle / "linkdir").symlink_to(bundle)

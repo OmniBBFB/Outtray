@@ -1,0 +1,14 @@
+---
+name: outtray
+description: 管理 Agent 生成的独立产物。用于选择工作流、创建或修改产物包、移动归档、生成可点击链接、生成 Outtray Reader HTML 报告及排查打开问题。涵盖 ~/outputs/ 下的交付。
+---
+
+# Outtray
+
+先读 `~/outputs/CONTRACT.md`。入口命令是 `~/.local/bin/outtray`。项目正式文档和代码留在项目，已有文件或用户指定位置优先。归属有实际歧义时先问。不要为了生成链接而复制原件。
+
+1. 先确定工作流。已有产物用 `outtray dispatch --path 文件`，新任务用 `outtray handlers` 查匹配的 Skill，按用户指示选定。遇到专用流程，读取对应 Skill 与收纳协议，保留其原生身份和目录。不要递归调用自己。MeBrew 日常记录无需创建交付包。选用 B 站讲义工作流时遵守现有材料库协议，发布须另有授权。
+2. 普通交付先查工作空间内有无同一任务。新包执行 `outtray create 工作空间 短名`，只在返回目录内写入。续作保留包和报告 ID，更新 README 并 `outtray touch 包目录`。若用户要求移动、复制、归档，遵守契约的身份规则。
+3. 生成以阅读为目的的 HTML 时先读本 Skill 的 `reader.md`，参考 `template.html`。新报告用 `python3 -c 'import uuid; print(uuid.uuid4().hex)'` 产生唯一 ID，替换模板标记。执行 `outtray check 文件`。普通交互页面不加报告标记。
+4. 每个主要文件单独执行 `outtray link 文件`，用 `curl --noproxy '*' -fsSL -o /dev/null "$url"` 核验地址，报告检查是否进入 /r/。409 时排查重复 ID，禁止悄悄给原件换 ID。服务异常先查 `systemctl --user status outtray.service outputs-preview.service`。专用 Handler 未注册通用打开能力时使用其原生入口。
+5. 最终用已核验的 HTTP 地址作为可点击 Markdown 链接。不要用裸路径、file:// 或 outtray:// 作为 Codex 的主链接。无法使用 HTTP 时给可复制命令并说明原因。外部 HTTP(S) 链接直接使用。仅在用户要求打开时执行 `outtray open 文件`。

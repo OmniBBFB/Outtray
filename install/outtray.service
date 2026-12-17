@@ -1,0 +1,10 @@
+[Unit]
+Description=Outtray local Reader and link router
+[Service]
+ExecStart=%h/.local/bin/outtray serve
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=yes
+[Install]
+WantedBy=default.target

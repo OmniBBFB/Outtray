@@ -12,7 +12,9 @@ from pathlib import Path
 from uuid import uuid4
 
 _MARKER = ".outtray-id"
-_AGENT = dict(name="agent", root="agent", skill="outtray", reader=True, identity="native")
+_AGENT = dict(
+    name="agent", root="agent", skill="outtray", reader=True, identity="native"
+)
 
 
 def _component(value: str) -> str:
@@ -38,7 +40,9 @@ def handlers(root: Path) -> list[dict]:
             entry.setdefault("reader", False)
             entry.setdefault("identity", "opaque")
             if not isinstance(entry["reader"], bool) or entry["identity"] not in (
-                "native", "delegated", "opaque"
+                "native",
+                "delegated",
+                "opaque",
             ):
                 raise ValueError("Invalid handler capabilities")
             if entry["root"] == "archive" or any(
@@ -89,7 +93,10 @@ def locate(root: Path, bundle_id: str) -> Path:
                 marker = bundle / _MARKER
                 if marker.is_symlink() or not marker.is_file():
                     continue
-                if marker.read_bytes().strip() == bundle_id.encode():
+                if (
+                    marker.stat().st_size <= 34
+                    and marker.read_bytes().strip() == bundle_id.encode()
+                ):
                     matches.append(bundle)
     if not matches:
         raise FileNotFoundError(f"Unknown bundle: {bundle_id}")
@@ -120,8 +127,12 @@ def _owned(root, entries):
         link = root / _component(name)
         try:
             info = link.lstat()
-            if (info.st_ino == record["ino"] and info.st_ctime_ns == record["ctime"]
-                    and link.is_symlink() and str(link.readlink()) == record["target"]):
+            if (
+                info.st_ino == record["ino"]
+                and info.st_ctime_ns == record["ctime"]
+                and link.is_symlink()
+                and str(link.readlink()) == record["target"]
+            ):
                 yield link, record
                 continue
         except FileNotFoundError:

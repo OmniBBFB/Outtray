@@ -1,0 +1,13 @@
+[[handlers]]
+name = "mebrew"
+skill = "mebrew"
+root = "mebrew"
+reader = true
+identity = "opaque"
+
+[[handlers]]
+name = "bilibili-render-pdf"
+skill = "bilibili-render-pdf"
+root = "shizhi"
+reader = false
+identity = "opaque"

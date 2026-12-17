@@ -1,0 +1,7 @@
+[Unit]
+Description=Outtray static preview
+[Service]
+ExecStart=%h/.cargo/bin/dufs -b 127.0.0.1 -p 8767 --render-index %h/outputs
+Restart=on-failure
+[Install]
+WantedBy=default.target

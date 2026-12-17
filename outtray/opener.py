@@ -1,18 +1,23 @@
 """Dispatch a managed bundle path, never a command supplied by a URI."""
-from pathlib import Path
+
 import re
 import subprocess
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 _BROWSER = {".html", ".htm", ".pdf", ".svg"}
-_NVIM = set("""
+_NVIM = set(
+    """
 .md .mdx .markdown .txt .rst .org .tex .py .pyi .ts .tsx .js .jsx .mjs .cjs
 .c .cpp .cc .cxx .h .hpp .rs .go .rb .java .kt .swift .scala .lua .vim .sh
 .bash .zsh .fish .sql .css .scss .less .vue .svelte .toml .yaml .yml .ini
 .conf .xml .php .cs .fs .ex .exs .hs .r .jl .pl .dart .zig .proto .cmake
 .diff .patch .dockerfile .gradle .ps1
-""".split())
-_URI = re.compile(r"outtray://bundle/([a-f0-9]{32})/((?:[a-zA-Z0-9._~/-]|%[a-fA-F0-9]{2})*)")
+""".split()
+)
+_URI = re.compile(
+    r"outtray://bundle/([a-f0-9]{32})/((?:[a-zA-Z0-9._~/-]|%[a-fA-F0-9]{2})*)"
+)
 
 
 def kind(path: Path) -> str:
@@ -20,7 +25,11 @@ def kind(path: Path) -> str:
         return "terminal"
     if path.suffix.lower() in _BROWSER:
         return "browser"
-    if path.suffix.lower() in _NVIM or path.name in {"Makefile", "Dockerfile", "CMakeLists.txt"}:
+    if path.suffix.lower() in _NVIM or path.name in {
+        "Makefile",
+        "Dockerfile",
+        "CMakeLists.txt",
+    }:
         return "nvim"
     return "terminal"
 
@@ -41,9 +50,9 @@ def resolve_uri(root: Path, uri: str) -> Path:
     relative = unquote(encoded, errors="strict")
     _check_relative(relative)
     bundle = locate(root, bundle_id)
-    agent = root.resolve() / "agent"
+    agent = root.resolve()
     if not bundle.is_relative_to(agent) or bundle.resolve(strict=True) != bundle:
-        raise ValueError("无效的默认产物包路径")
+        raise ValueError("无效的产物包路径")
     _check_relative(bundle.relative_to(agent).as_posix())
     path = bundle / relative
     if path.resolve(strict=True) != path or not (path.is_file() or path.is_dir()):
@@ -54,15 +63,15 @@ def resolve_uri(root: Path, uri: str) -> Path:
 def make_uri(root: Path, path: Path) -> str:
     # Accept the daily shortcut as input, but never encode it in a durable link.
     target = path.resolve(strict=True)
-    parts = target.relative_to(root.resolve() / "agent").parts
-    if len(parts) < 2:
+    parts = target.relative_to(root.resolve()).parts
+    if len(parts) < 3:
         raise ValueError("目标不是产物包")
-    bundle = root.resolve() / "agent" / parts[0] / parts[1]
+    bundle = root.resolve().joinpath(*parts[:3])
     marker = bundle / ".outtray-id"
     if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 34:
         raise ValueError("无效的产物包标识")
     bundle_id = marker.read_text(encoding="ascii").strip()
-    relative = "/".join(parts[2:])
+    relative = "/".join(parts[3:])
     uri = f"outtray://bundle/{bundle_id}/{quote(relative)}"
     if resolve_uri(root, uri) != target:
         raise ValueError("产物路径与登记位置不一致")
@@ -73,7 +82,9 @@ def browser_url(root: Path, path: Path) -> str:
     target = resolve_uri(root, make_uri(root, path))
     if kind(target) != "browser":
         raise ValueError("此产物未指定浏览器打开")
-    return "http://127.0.0.1:8767/" + quote(target.relative_to(root.resolve()).as_posix())
+    return "http://127.0.0.1:8767/" + quote(
+        target.relative_to(root.resolve()).as_posix()
+    )
 
 
 def launch(root: Path, uri: str, dry_run: bool = False) -> list[str]:
@@ -83,10 +94,26 @@ def launch(root: Path, uri: str, dry_run: bool = False) -> list[str]:
     if mode == "browser":
         argv = ["xdg-open", browser_url(root, target)]
     else:
-        argv = ["xdg-terminal-exec", f"--dir={directory}", f"--title=Outtray · {target.name}"]
+        argv = [
+            "xdg-terminal-exec",
+            f"--dir={directory}",
+            f"--title=Outtray · {target.name}",
+        ]
         if mode == "nvim":
-            argv.extend(["--", "nvim", "-u", "NONE", "-i", "NONE", "--cmd",
-                         "set nomodeline noexrc", "--", str(target)])
+            argv.extend(
+                [
+                    "--",
+                    "nvim",
+                    "-u",
+                    "NONE",
+                    "-i",
+                    "NONE",
+                    "--cmd",
+                    "set nomodeline noexrc",
+                    "--",
+                    str(target),
+                ]
+            )
     if not dry_run:
         subprocess.Popen(argv, cwd=directory, start_new_session=True)
     return argv
