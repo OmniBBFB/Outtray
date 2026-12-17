@@ -30,6 +30,8 @@ outtray link "$bundle/README.md"
 outtray open --dry-run "$bundle/README.md"
 ```
 
+使用 Kitty 时可另执行 `python3 install/kitty_links.py` 启用[本机产物直达](docs/opener.md)，从终端超链接直接进入 Neovim 或终端。
+
 访问 [书架](http://127.0.0.1:8766/)，选中文字按 a 添加批注。按 ? 查看快捷键。每次正式修订前后打开一次报告以保存各版本。入口按需扫描，无需导入。只保存每次观察到的不同内容，不捕获编辑器每一次保存。
 
 `outtray link` 输出适用于对话的 HTTP 地址。普通 HTML、SVG、PDF 转到静态预览。文本和源码经确认页打开 Neovim，数据、媒体及目录定位到终端。桌面应用可直接使用 `outtray uri`。包改名或跨工作空间移动时用 `outtray move <id> <workspace> <日期_新名>`。使用 `outtray touch <目录>` 刷新当日入口。手动查询归属可用 `outtray dispatch --path <文件>`。
