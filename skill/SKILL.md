@@ -11,4 +11,4 @@ description: 管理 Agent 生成的独立产物。用于选择工作流、创建
 2. 普通交付先查工作空间内有无同一任务。新包执行 `outtray create 工作空间 短名`，只在返回目录内写入。续作保留包和报告 ID，更新 README 并 `outtray touch 包目录`。若用户要求移动、复制、归档，遵守契约的身份规则。
 3. 生成以阅读为目的的 HTML 时先读本 Skill 的 `reader.md`，参考 `template.html`。新报告用 `python3 -c 'import uuid; print(uuid.uuid4().hex)'` 产生唯一 ID，替换模板标记。执行 `outtray check 文件`。普通交互页面不加报告标记。
 4. 每个主要文件单独执行 `outtray link 文件`，用 `curl --noproxy '*' -fsSL -o /dev/null "$url"` 核验地址，报告检查是否进入 /r/。409 时排查重复 ID，禁止悄悄给原件换 ID。服务异常先查 `systemctl --user status outtray.service outputs-preview.service`。专用 Handler 未注册通用打开能力时使用其原生入口。
-5. 最终用已核验的 HTTP 地址作为可点击 Markdown 链接。不要用裸路径、file:// 或 outtray:// 作为 Codex 的主链接。无法使用 HTTP 时给可复制命令并说明原因。外部 HTTP(S) 链接直接使用。仅在用户要求打开时执行 `outtray open 文件`。
+5. 最终用已核验的 HTTP 地址作为可点击 Markdown 链接。在 Kitty 中用 Ctrl+Shift+左键打开。文本、代码、数据、媒体及目录用 `outtray open --dry-run "$url"` 确认目标应用，HTTP 204 表示没有浏览器页面。其他终端可提供 `outtray open` 命令。无法使用 HTTP 时给可复制命令并说明原因。外部 HTTP(S) 链接直接使用。仅在用户要求打开时执行 `outtray open 文件`。

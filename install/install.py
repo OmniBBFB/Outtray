@@ -31,8 +31,36 @@ def put(path, text, mode=0o644):
     tmp.replace(path)
 
 
+def retire_legacy_handler():
+    desktop = HOME / ".local/share/applications/outtray.desktop"
+    if desktop.is_symlink() or not desktop.is_file():
+        return
+    lines = desktop.read_text().splitlines()
+    if (
+        f'Exec="{BIN}" open %u' not in lines
+        or "MimeType=x-scheme-handler/outtray;" not in lines
+    ):
+        return
+    for path in (HOME / ".config/mimeapps.list", desktop.parent / "mimeapps.list"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_text()
+        kept = [
+            line
+            for line in text.splitlines(keepends=True)
+            if line.strip().rstrip(";") != "x-scheme-handler/outtray=outtray.desktop"
+        ]
+        if "".join(kept) != text:
+            put(path, "".join(kept), path.stat().st_mode & 0o777)
+    dest = BACKUP / desktop.relative_to(HOME)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(desktop, dest)
+    if shutil.which("update-desktop-database"):
+        subprocess.run(["update-desktop-database", str(desktop.parent)], check=True)
+
+
 def install():
-    for cmd in ("xdg-mime", "xdg-terminal-exec", "xdg-open", "nvim", "uv", "systemctl"):
+    for cmd in ("xdg-terminal-exec", "xdg-open", "nvim", "uv", "systemctl"):
         if not shutil.which(cmd):
             sys.exit(f"Missing {cmd}")
     units = HOME / ".config/systemd/user"
@@ -53,28 +81,11 @@ runpy.run_module("outtray.cli", run_name="__main__")
 """,
         0o755,
     )
-    desktop = HOME / ".local/share/applications/outtray.desktop"
-    put(
-        desktop,
-        f"""[Desktop Entry]
-Type=Application
-Name=Outtray
-Exec="{BIN}" open %u
-NoDisplay=true
-Terminal=false
-MimeType=x-scheme-handler/outtray;
-""",
-    )
-    for path in [HOME / ".config/mimeapps.list", desktop.parent / "mimeapps.list"]:
-        if path.exists():
-            dest = BACKUP / path.relative_to(HOME)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, dest)
-    if shutil.which("update-desktop-database"):
-        subprocess.run(["update-desktop-database", str(desktop.parent)], check=True)
-    subprocess.run(
-        ["xdg-mime", "default", desktop.name, "x-scheme-handler/outtray"], check=True
-    )
+    retire_legacy_handler()
+    if shutil.which("kitty"):
+        subprocess.run(
+            [sys.executable, str(SRC / "install/kitty_links.py")], check=True
+        )
     cfg = HOME / ".config/outtray/handlers.toml"
     if not cfg.exists():
         put(cfg, (SRC / "install/handlers.toml").read_text())

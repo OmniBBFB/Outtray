@@ -42,8 +42,10 @@ def verify(tmp):
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         base = f"http://127.0.0.1:{port}"
-        page.goto(link(root, other).replace("127.0.0.1:8766", f"127.0.0.1:{port}"))
-        assert page.locator("a").get_attribute("href").startswith("outtray://bundle/")
+        response = page.request.get(
+            link(root, other).replace("127.0.0.1:8766", f"127.0.0.1:{port}")
+        )
+        assert response.status == 204 and not response.body()
         page.goto(base)
         page.keyboard.press("/")
         page.keyboard.insert_text("Outtray")
@@ -79,7 +81,7 @@ def verify(tmp):
         server.should_exit = True
         thread.join(3)
         print(
-            "Verified handoff, search, notes, highlight, progress, move, rename, revision and narrow layout"
+            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision and narrow layout"
         )
 
 

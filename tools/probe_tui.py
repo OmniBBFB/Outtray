@@ -12,9 +12,9 @@ import pexpect
 import pyte
 
 answer = (
-    "[Outtray probe](outtray://bundle/"
+    "[Outtray probe](http://127.0.0.1:8766/open/"
     + "a" * 32
-    + "/example.md) and [Browser probe](http://127.0.0.1:8766/guide)"
+    + "/example.md) and [Browser probe](http://127.0.0.1:8766/r/guide)"
 )
 
 
