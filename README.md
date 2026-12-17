@@ -1,51 +1,80 @@
 # Outtray
 
-Outtray 帮助 Agent 按工作流保存交付物，并把结果交给浏览器、Neovim 或终端。阅读报告由内置的 Outtray Reader 收录。入口是 Codex Skill，命令行也可独立使用。
+**把 Codex 生成的文件按任务放在一起，点链接就能用熟悉的工具打开。**
 
-[初版决策记录](docs/decisions.md) · [收纳协议](skill/CONTRACT.md) · [工作流接入](docs/storage.md) · [链接规则](docs/opener.md) · [Reader HTML 契约](docs/reader.md)
+在终端里点开 HTML 报告，侧栏却显示一屏源码？几天后想重新跑一遍分析，又得翻聊天记录找脚本和数据？
 
-## 在 Linux 桌面安装
+Outtray 是为 Linux 终端用户设计的 Codex Skill。每次任务都有自己的目录，报告、脚本和数据各有一个链接。
 
-需要 Python 3.12+、uv、systemd 用户服务、xdg-open、xdg-terminal-exec、一个可用终端、Neovim，以及安装在 `~/.cargo/bin/dufs` 的静态文件服务。项目放在不含空格的稳定路径。确认本机 8766、8767 可用。已有同名静态预览服务会被复用，请先核对其配置。
+## 用起来是什么样
+
+> 用 Outtray 分析这份访问日志，给我一份能批注的 HTML 报告，附上 Python 脚本和慢请求明细 CSV。
+
+在 Kitty 里按住 **Ctrl + Shift**，左键点击回复中的文件名。
+
+| 点击 | 你会看到 |
+| --- | --- |
+| `report.html` | 浏览器打开 Outtray Reader。选中文字按 `a` 写批注，下次打开会回到上次读到的位置。 |
+| `analyze.py` | Neovim 直接打开脚本。 |
+| `slow-requests.csv` | 新终端进入 CSV 所在目录，可以接着用命令行分析。 |
+
+当天的任务在 `~/outputs/` 顶层有快捷入口。午夜只清理快捷方式，原件留在工作空间里。在工作空间之间移动整个任务目录后，原链接仍然可用。
+
+## 快速开始
+
+适用于 Linux 桌面。需要 Python 3.12+、[uv](https://docs.astral.sh/uv/)、systemd 用户服务、Neovim、`xdg-open`、`xdg-terminal-exec` 和安装在 `~/.cargo/bin/dufs` 的 [dufs](https://github.com/sigoden/dufs)。推荐使用 Kitty，其他终端可运行 `outtray open 文件路径`。
+
+安装器会更新用户级 Codex 指令、安装 Skill 和命令，并为 Kitty 配置链接分发。两个本地服务使用 `127.0.0.1:8766` 和 `8767`。**本机其他进程可以读取预览内容，包括归档文件。**
 
 ```sh
+git clone https://github.com/OmniBBFB/Outtray.git
+cd Outtray
 python3 install/install.py
+```
+
+新开一个 Codex 会话，试试上面的提示词。也可以用仓库自带的示例体验阅读和批注。
+
+<details>
+<summary>用示例报告试读</summary>
+
+在仓库根目录运行一次。确保 `~/.local/bin` 在 PATH 中。
+
+```sh
+bundle=$(outtray create general guide) &&
+  cp examples/guide.html "$bundle/index.html" &&
+  printf '# 使用指南\n\n[阅读入口](index.html)\n' > "$bundle/README.md" &&
+  outtray check "$bundle/index.html" &&
+  outtray link "$bundle/index.html"
+```
+
+打开输出的链接或访问[本机书架](http://127.0.0.1:8766/)。按 `?` 查看快捷键。若已收录相同 ID 的示例，直接打开已有报告即可。
+
+Reader 只收录符合[内容契约](docs/reader.md)的 HTML。普通网页、交互原型、PDF 和 SVG 在浏览器里打开。修订前后各打开一次报告，Reader 会保存看到的不同版本，旧批注留在对应版本中。
+
+</details>
+
+<details>
+<summary>安装细节、升级与停用</summary>
+
+- 仓库请放在不含空格的固定路径。升级或移动仓库后重新运行安装器。安装器保留已有的 `handlers.toml`，将被替换的配置备份至 `~/.local/state/outtray/install/<时间>/`，不会移动旧产物。
+- 检测到 Kitty 时自动配置本地包链接。单独更新可运行 `python3 install/kitty_links.py`。移除 `~/.config/kitty/open-actions.conf` 里的 Outtray links 段即可停用。浏览器访问源码和数据链接不会启动应用。
+- 8766 提供 Reader 和链接解析，8767 预览整个 `~/outputs/`。已有同名静态预览服务会被复用，请核对配置。只打开可信网页，勿将服务直接暴露到外网。
+- 阅读历史、批注和进度保存在 `~/.local/share/outtray/reader.sqlite3`。请使用 SQLite 在线备份，或停服后与原件一起备份。
+- 停用 Reader 与每日清理可运行 `systemctl --user disable --now outtray.service outtray-clean.timer`。静态服务 `outputs-preview.service` 可独立停用。恢复安装前设置时，按备份逐项合并其他改动。
+
+</details>
+
+<details>
+<summary>检查服务、归档旧文件与运行测试</summary>
+
+```sh
 systemctl --user status outtray.service outputs-preview.service outtray-clean.timer
 outtray handlers
 ```
 
-安装器同步锁定依赖，安装命令并在检测到 Kitty 时配置链接分流，安装 Skill、契约、默认 Handler 配置和用户服务，更新 Codex 与 outputs 中的 AGENTS.md 受管段。旧 output-management 入口保留为兼容指引。被替换的文本保存在安装器打印的 `~/.local/state/outtray/install/<时间>/`。安装不移动任何旧产物。升级时重新运行安装器，已有 handlers.toml 保留。运行目录依赖本仓库，移动仓库后须重新安装。
+`mebrew` 和 `bilibili-render-pdf` 的注册只声明工作流归属，不会迁移材料或自动发布。
 
-## 首次使用
-
-在仓库根目录执行一次以下示例。已有同 ID 报告时先更换示例中的报告 ID。
-
-```sh
-bundle=$(outtray create general guide) || exit 1
-cp examples/guide.html "$bundle/index.html"
-printf '# 使用指南\n\n[阅读入口](index.html)\n' > "$bundle/README.md"
-outtray check "$bundle/index.html"
-outtray link "$bundle/index.html"
-outtray link "$bundle/README.md"
-outtray open --dry-run "$bundle/README.md"
-```
-
-单独更新 Kitty 规则可执行 `python3 install/kitty_links.py` 启用[本机产物直达](docs/opener.md)，从终端超链接直接进入 Neovim 或终端。
-
-访问 [书架](http://127.0.0.1:8766/)，选中文字按 a 添加批注。按 ? 查看快捷键。每次正式修订前后打开一次报告以保存各版本。入口按需扫描，无需导入。只保存每次观察到的不同内容，不捕获编辑器每一次保存。
-
-`outtray link` 输出适用于对话的 HTTP 地址。普通 HTML、SVG、PDF 转到静态预览。在 Kitty 用 Ctrl+Shift+左键点击，文本和源码交给 Neovim，数据、媒体及目录定位到终端。没有接入的终端可运行 `outtray open 文件路径`。包改名或跨工作空间移动时用 `outtray move <id> <workspace> <日期_新名>`。使用 `outtray touch <目录>` 刷新当日入口。手动查询归属可用 `outtray dispatch --path <文件>`。
-
-## 运行边界
-
-- 8766 是 Outtray 入口，8767 独立预览原始内容。两者均只应监听 127.0.0.1，不提供本机账户间隔离。静态服务覆盖整个 outputs 含 archive。仅打开可信原始页面。切勿将服务直接暴露到外网。
-- Reader 只显示经过清理的正文。交互原型保留为普通 HTML。备份原件时同时备份 `~/.local/share/outtray/reader.sqlite3` 中的阅读历史。服务启用时使用 SQLite 在线备份或先停服务。
-- 每个工作流拥有自己的原件。内置的 mebrew 和 bilibili-render-pdf 注册仅提供分发声明。已有专用工作目录和发布流程保持原样。归属有冲突就先检查，不能让默认 Handler 覆盖它们。
-- 停用可执行 `systemctl --user disable --now outtray.service outtray-clean.timer`。静态服务可独立停用。恢复旧设置时按安装备份逐项合并，保留安装后的其他改动。要停用 Kitty 分流，移除 open-actions.conf 中的 Outtray links 段。
-
-## 归档和验证
-
-`python3 tools/archive_legacy.py` 默认只打印迁移计划。确认应用未使用旧路径、检查绝对引用并备份后加 `--apply`。仅处理旧的四个约定目录，遇同名目标停止。恢复用 `--restore` 先预览，再加 `--apply`。相对软链接随位置调整，文本中的绝对路径及外部引用须另行核对。
+`python3 tools/archive_legacy.py` 默认预览旧目录的迁移计划。检查引用、关闭仍在使用旧路径的程序并备份后，再加 `--apply`。恢复时用 `--restore` 预览，再加 `--apply`。工具调整相对软链接，遇同名目标会停止。文本中的绝对路径和外部引用需单独检查。
 
 ```sh
 uv sync --frozen
@@ -54,4 +83,8 @@ uv run python -m tools.browser_smoke
 uv run python tools/probe_tui.py
 ```
 
-浏览器验证使用已安装的 Google Chrome，或先执行 `uv run playwright install chromium`。终端探针需要 Codex CLI，在隔离 HOME 中向回环地址上的模拟响应服务发送测试提示，显示实际终端输出的 OSC 8 链接。实际点击由终端接管。
+浏览器测试使用 Google Chrome，或先运行 `uv run playwright install chromium`。终端测试需要 Codex CLI，在隔离环境中检查生成的 OSC 8 超链接。
+
+</details>
+
+[收纳协议](skill/CONTRACT.md) · [链接分发](docs/opener.md) · [接入工作流](docs/storage.md) · [设计决策](docs/decisions.md)
