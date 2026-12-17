@@ -18,9 +18,50 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
 
 UI = Path(__file__).with_name("reader_ui")
-TAGS = set(
-    "section h1 h2 h3 h4 h5 h6 p div span table thead tbody tfoot tr th td caption ul li ol dl dd dt pre code kbd em strong b i blockquote br hr details summary sup sub del a figure figcaption".split()
-)
+TAGS = {
+    "section",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "p",
+    "div",
+    "span",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "caption",
+    "ul",
+    "li",
+    "ol",
+    "dl",
+    "dd",
+    "dt",
+    "pre",
+    "code",
+    "kbd",
+    "em",
+    "strong",
+    "b",
+    "i",
+    "blockquote",
+    "br",
+    "hr",
+    "details",
+    "summary",
+    "sup",
+    "sub",
+    "del",
+    "a",
+    "figure",
+    "figcaption",
+}
 
 
 def parse(path: Path):
