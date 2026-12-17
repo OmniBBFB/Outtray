@@ -30,7 +30,6 @@ def test_move(setup, name):
     path = b / name
     path.write_text("plain")
     url = link(root, path)
-    uri = opener.make_uri(root, path)
     bid = (b / ".outtray-id").read_text().strip()
     dest = storage.move(root, bid, "new", b.name)
     result = client.get(url)
@@ -38,8 +37,8 @@ def test_move(setup, name):
         assert result.status_code == 307
         assert "8767/agent/new/" in result.headers["location"]
     else:
-        assert result.status_code == 200 and uri in result.text
-    assert opener.resolve_uri(root, uri) == dest / name
+        assert result.status_code == 204 and result.content == b""
+    assert opener.resolve_url(root, url) == dest / name
 
 
 def test_report_move_and_conflict(setup):
@@ -77,9 +76,9 @@ def test_registered_handler_opt_in(tmp_path, monkeypatch):
     c = TestClient(application(root, tmp_path / "db"), base_url=BASE)
     assert c.get(link(root, report)).status_code == 200
     with pytest.raises(FileNotFoundError):
-        opener.make_uri(root, md)
+        opener.make_url(root, md)
     cfg.write_text(cfg.read_text().replace("opaque", "native"))
-    assert opener.resolve_uri(root, opener.make_uri(root, md)) == md
+    assert opener.resolve_url(root, opener.make_url(root, md)) == md
 
 
 @pytest.mark.parametrize("name", ["中文 # %2F.md", "data.csv", "page.html", ""])
@@ -90,7 +89,7 @@ def test_desktop_delivery_url(setup, monkeypatch, capsys, name, dry):
     if name:
         path.touch()
     url = link(root, path)
-    expected = opener.launch(root, opener.make_uri(root, path), dry_run=True)
+    expected = opener.launch(root, opener.make_url(root, path), dry_run=True)
     popen = Mock()
     monkeypatch.setattr("subprocess.Popen", popen)
     flags = ["--dry-run"] if dry else []
@@ -109,6 +108,7 @@ def test_desktop_delivery_url(setup, monkeypatch, capsys, name, dry):
     "url",
     [
         "https://127.0.0.1:8766/open/test",
+        "outtray://bundle/" + "a" * 32 + "/file",
         "http://127.0.0.1:8766@evil.example/open/test",
         "HTTP://127.0.0.1:8766/open/test",
         BASE + "/r/report",
@@ -120,3 +120,28 @@ def test_untrusted_delivery_url(monkeypatch, url):
     monkeypatch.setattr(sys, "argv", ["outtray", "open", "--dry-run", url])
     with pytest.raises(ValueError):
         main()
+
+
+def test_desktop_get_has_no_side_effects(setup, monkeypatch):
+    root, bundle, client = setup
+    popen = Mock()
+    monkeypatch.setattr("subprocess.Popen", popen)
+    url = link(root, bundle)
+    r = client.get(url)
+    assert r.status_code == 204 and not r.content
+    assert "location" not in r.headers
+    assert client.get(url + "?cmd=ls").status_code == 404
+    assert client.get(url + "missing.txt").status_code == 404
+    assert client.get("/handoff.css").status_code == 404
+    popen.assert_not_called()
+
+
+def test_report_preview_redirect(setup):
+    root, b, client = setup
+    report = b / "report.html"
+    report.write_text(
+        '<meta name="outtray:report" content="1"><meta name="outtray:id" content="one"><title>T</title><article><section id="x">Hello</section></article>'
+    )
+    r = client.get(opener.make_url(root, report))
+    assert r.status_code == 307
+    assert r.headers["location"] == link(root, report)

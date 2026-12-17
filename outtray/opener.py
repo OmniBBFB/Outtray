@@ -1,4 +1,4 @@
-"""Dispatch a managed bundle path, never a command supplied by a URI."""
+"""Dispatch a managed bundle path, never a command supplied by a URL."""
 
 import re
 import subprocess
@@ -15,8 +15,10 @@ _NVIM = set(
 .diff .patch .dockerfile .gradle .ps1
 """.split()
 )
-_URI = re.compile(
-    r"outtray://bundle/([a-f0-9]{32})/((?:[a-zA-Z0-9._~/-]|%[a-fA-F0-9]{2})*)"
+BASE = "http://127.0.0.1:8766"
+OPEN_PREFIX = BASE + "/open/"
+_URL = re.compile(
+    re.escape(OPEN_PREFIX) + r"([a-f0-9]{32})/((?:[a-zA-Z0-9._~/-]|%[a-fA-F0-9]{2})*)"
 )
 
 
@@ -40,11 +42,11 @@ def _check_relative(relative: str) -> None:
             raise ValueError("路径含有隐藏项、空段、反斜杠或控制字符")
 
 
-def resolve_uri(root: Path, uri: str) -> Path:
+def resolve_url(root: Path, url: str) -> Path:
     from .storage import locate
 
-    match = _URI.fullmatch(uri)
-    if not match or "%2f" in uri.lower():
+    match = _URL.fullmatch(url)
+    if not match or "%2f" in url.lower():
         raise ValueError("无效的 Outtray 地址")
     bundle_id, encoded = match.groups()
     relative = unquote(encoded, errors="strict")
@@ -60,7 +62,7 @@ def resolve_uri(root: Path, uri: str) -> Path:
     return path
 
 
-def make_uri(root: Path, path: Path) -> str:
+def make_url(root: Path, path: Path) -> str:
     # Accept the daily shortcut as input, but never encode it in a durable link.
     target = path.resolve(strict=True)
     parts = target.relative_to(root.resolve()).parts
@@ -72,14 +74,14 @@ def make_uri(root: Path, path: Path) -> str:
         raise ValueError("无效的产物包标识")
     bundle_id = marker.read_text(encoding="ascii").strip()
     relative = "/".join(parts[3:])
-    uri = f"outtray://bundle/{bundle_id}/{quote(relative)}"
-    if resolve_uri(root, uri) != target:
+    url = f"{OPEN_PREFIX}{bundle_id}/{quote(relative)}"
+    if resolve_url(root, url) != target:
         raise ValueError("产物路径与登记位置不一致")
-    return uri
+    return url
 
 
 def browser_url(root: Path, path: Path) -> str:
-    target = resolve_uri(root, make_uri(root, path))
+    target = resolve_url(root, make_url(root, path))
     if kind(target) != "browser":
         raise ValueError("此产物未指定浏览器打开")
     return "http://127.0.0.1:8767/" + quote(
@@ -87,8 +89,8 @@ def browser_url(root: Path, path: Path) -> str:
     )
 
 
-def launch(root: Path, uri: str, dry_run: bool = False) -> list[str]:
-    target = resolve_uri(root, uri)
+def launch(root: Path, url: str, dry_run: bool = False) -> list[str]:
+    target = resolve_url(root, url)
     mode = kind(target)
     directory = target if target.is_dir() else target.parent
     if mode == "browser":

@@ -5,7 +5,7 @@ import pytest
 from outtray import opener
 
 ID = "0123456789abcdef0123456789abcdef"
-PREFIX = f"outtray://bundle/{ID}/"
+PREFIX = f"http://127.0.0.1:8766/open/{ID}/"
 
 
 @pytest.fixture
@@ -40,11 +40,11 @@ def test_launch(tmp_path, bundle, name, mode, monkeypatch):
     monkeypatch.setattr(opener.subprocess, "Popen", popen)
     target = bundle / name
     target.touch()
-    uri = opener.make_uri(tmp_path, target)
-    assert uri.isascii() and uri.startswith(PREFIX)
-    assert opener.resolve_uri(tmp_path, uri) == target
+    url = opener.make_url(tmp_path, target)
+    assert url.isascii() and url.startswith(PREFIX)
+    assert opener.resolve_url(tmp_path, url) == target
     assert opener.kind(target) == mode
-    argv = opener.launch(tmp_path, uri, dry_run=True)
+    argv = opener.launch(tmp_path, url, dry_run=True)
     popen.assert_not_called()
     if mode == "nvim":
         assert "nvim" in argv and "set nomodeline noexrc" in argv
@@ -55,24 +55,24 @@ def test_launch(tmp_path, bundle, name, mode, monkeypatch):
         assert argv[0] == "xdg-open"
         assert argv[1].startswith("http://127.0.0.1:8767/agent/")
         assert not set("#? ") & set(argv[1])
-    opener.launch(tmp_path, uri)
+    opener.launch(tmp_path, url)
     popen.assert_called_once_with(argv, cwd=bundle, start_new_session=True)
 
 
 def test_move_and_shortcut(tmp_path, bundle):
     shortcut = tmp_path / "demo"
     shortcut.symlink_to(bundle)
-    assert opener.make_uri(tmp_path, shortcut) == PREFIX
+    assert opener.make_url(tmp_path, shortcut) == PREFIX
     moved = bundle.rename(bundle.with_name("2026-01-01_moved"))
-    assert opener.resolve_uri(tmp_path, PREFIX) == moved
+    assert opener.resolve_url(tmp_path, PREFIX) == moved
     assert opener.kind(moved) == "terminal"
 
 
 @pytest.mark.parametrize(
-    "uri",
+    "url",
     [
         "file:///etc/passwd",
-        "outtray://bundle/../a",
+        "http://127.0.0.1:8766/open/../a",
         PREFIX + "../secret",
         PREFIX + "%2e%2e/secret",
         PREFIX + ".outtray-id",
@@ -89,15 +89,15 @@ def test_move_and_shortcut(tmp_path, bundle):
         PREFIX + "linkdir/.outtray-id",
     ],
 )
-def test_invalid_uri(tmp_path, bundle, uri):
+def test_invalid_url(tmp_path, bundle, url):
     (bundle / "link").symlink_to(tmp_path)
     (bundle / "linkdir").symlink_to(bundle)
     with pytest.raises(ValueError):
-        opener.resolve_uri(tmp_path, uri)
+        opener.resolve_url(tmp_path, url)
 
 
 def test_outside(tmp_path, bundle):
     outside = tmp_path / "outside"
     outside.touch()
     with pytest.raises(ValueError):
-        opener.make_uri(tmp_path, outside)
+        opener.make_url(tmp_path, outside)

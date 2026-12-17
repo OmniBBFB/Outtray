@@ -1,18 +1,14 @@
 """Outtray user and desktop entry point."""
 
 import argparse
-import html
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 from . import opener, storage
-
-BASE = "http://127.0.0.1:8766"
-OPEN_PREFIX = BASE + "/open/"
+from .opener import BASE
 
 
 def link(root: Path, path: Path) -> str:
@@ -24,13 +20,12 @@ def link(root: Path, path: Path) -> str:
         raise ValueError("隐藏文件不参与交付")
     if handler["reader"] and (key := report_id(path)):
         return f"{BASE}/r/{key}"
-    uri = opener.make_uri(root, path)
-    return OPEN_PREFIX + uri.removeprefix("outtray://bundle/")
+    return opener.make_url(root, path)
 
 
 def application(root: Path, data: Path):
-    from fastapi import HTTPException
-    from fastapi.responses import HTMLResponse, RedirectResponse
+    from fastapi import HTTPException, Request
+    from fastapi.responses import RedirectResponse, Response
 
     from .reader import create_app
 
@@ -38,42 +33,20 @@ def application(root: Path, data: Path):
     app = create_app(root, data, roots)
 
     @app.get("/open/{identifier}/{relative:path}")
-    def handoff(identifier: str, relative: str):
-        uri = f"outtray://bundle/{identifier}/{quote(relative)}"
+    def preview(request: Request):
         try:
-            path = opener.resolve_uri(root, uri)
-            mode = opener.kind(path)
-            if mode == "browser":
-                url = link(root, path)
-                if url.startswith(BASE + "/r/"):
-                    return RedirectResponse(url)
-                return RedirectResponse(opener.browser_url(root, path))
+            url = BASE + request.scope["raw_path"].decode("ascii")
+            if request.scope["query_string"]:
+                raise ValueError("Unexpected query")
+            path = opener.resolve_url(root, url)
+            if opener.kind(path) != "browser":
+                return Response(status_code=204)
+            destination = link(root, path)
+            if destination.startswith(BASE + "/r/"):
+                return RedirectResponse(destination)
+            return RedirectResponse(opener.browser_url(root, path))
         except (OSError, ValueError):
             raise HTTPException(404, "找不到该产物，或链接不符合收纳协议") from None
-        label = "使用 Neovim 编辑" if mode == "nvim" else "在终端中打开目录"
-        return HTMLResponse(f"""<!doctype html><html lang="zh-CN"><meta charset=utf-8>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Outtray · {html.escape(path.name)}</title>
-<link rel="stylesheet" href="/handoff.css">
-<main><small>OUTTRAY　/　工作机</small><h1>{html.escape(path.name)}</h1>
-<p>{html.escape(str(path.relative_to(root)))}</p>
-<a href="{html.escape(uri)}">{label} ↗</a>
-<p>如浏览器未识别协议，可在工作机终端运行</p>
-<code>outtray open '{html.escape(uri)}'</code></main></html>""")
-
-    @app.get("/handoff.css")
-    def style():
-        from fastapi.responses import Response
-
-        return Response(
-            """body{font:16px/1.6 system-ui;color:#203638;background:#f6f5ef}
-main{max-width:38rem;margin:12vh auto;padding:2rem;overflow-wrap:anywhere}
-small{font-weight:bold;letter-spacing:.15em;color:#276554}
-a{display:inline-block;background:#15594d;color:white;border-radius:.5rem;
-padding:.75rem 1.3rem;text-decoration:none;margin:1.4rem 0}
-p{color:#556765}code{display:block;background:#e7ede7;padding:1rem}""",
-            media_type="text/css",
-        )
 
     return app
 
@@ -88,7 +61,6 @@ def main():
         "locate": "identifier",
         "touch": "path",
         "clean": "",
-        "uri": "path",
         "link": "path",
         "check": "path",
         "handlers": "",
@@ -131,8 +103,6 @@ def main():
             value = storage.dispatch(root, a.workflow, a.path)
         case "handlers":
             value = storage.handlers(root)
-        case "uri":
-            value = opener.make_uri(root, a.path)
         case "link":
             value = link(root, a.path)
         case "check":
@@ -144,13 +114,8 @@ def main():
                     "报告未通过 Reader 契约校验，请检查 UTF-8、title、meta、article 与 section id"
                 )
         case "open":
-            if a.target.startswith(OPEN_PREFIX):
-                uri = "outtray://bundle/" + a.target.removeprefix(OPEN_PREFIX)
-                path = opener.resolve_uri(root, uri)
-            elif a.target.lower().startswith(("http:", "https:")):
-                raise ValueError("仅支持本机 Outtray 交付链接")
-            elif a.target.startswith("outtray:"):
-                path = opener.resolve_uri(root, a.target)
+            if "://" in a.target or a.target.lower().startswith(("http:", "https:")):
+                path = opener.resolve_url(root, a.target)
             else:
                 path = Path(a.target).resolve(strict=True)
             url = link(root, path) if opener.kind(path) == "browser" else None
@@ -159,7 +124,7 @@ def main():
                 if not a.dry_run:
                     subprocess.Popen(value, start_new_session=True)
             else:
-                value = opener.launch(root, opener.make_uri(root, path), a.dry_run)
+                value = opener.launch(root, opener.make_url(root, path), a.dry_run)
     print(
         value
         if isinstance(value, (Path, str))
