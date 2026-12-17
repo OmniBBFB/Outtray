@@ -1,0 +1,291 @@
+"""Discover opted-in HTML reports. Only Reader state and revisions live in SQLite."""
+
+import hashlib
+import os
+import re
+import sqlite3
+from collections import defaultdict
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Lock
+
+import nh3
+from bs4 import BeautifulSoup
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from jinja2 import Environment, FileSystemLoader
+from pydantic import BaseModel, Field
+
+UI = Path(__file__).with_name("reader_ui")
+TAGS = {
+    "section",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "p",
+    "div",
+    "span",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "caption",
+    "ul",
+    "li",
+    "ol",
+    "dl",
+    "dd",
+    "dt",
+    "pre",
+    "code",
+    "kbd",
+    "em",
+    "strong",
+    "b",
+    "i",
+    "blockquote",
+    "br",
+    "hr",
+    "details",
+    "summary",
+    "sup",
+    "sub",
+    "del",
+    "a",
+    "figure",
+    "figcaption",
+}
+
+
+def parse(path: Path):
+    if path.suffix.lower() not in (".html", ".htm") or not path.is_file():
+        return
+    with path.open("rb") as f:
+        head = f.read(65536)
+        if b"outtray:report" not in head:
+            return
+        raw = head + f.read()
+    soup = BeautifulSoup(raw.decode("utf-8"), "html.parser")
+    ident = soup.select_one('meta[name="outtray:id"]')
+    if not (
+        ident
+        and soup.select_one('meta[name="outtray:report"][content="1"]')
+        and soup.title
+        and soup.title.get_text(strip=True)
+        and soup.article
+    ):
+        return
+    key = ident.get("content", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key):
+        return
+    sections = soup.article.find_all("section")
+    ids = [s.get("id", "") for s in sections]
+    if not sections or not all(ids) or len(set(ids)) != len(ids):
+        return
+    return (
+        key,
+        hashlib.sha256(raw).hexdigest(),
+        soup.title.get_text(strip=True),
+        soup.article,
+    )
+
+
+def report_id(path: Path) -> str | None:
+    try:
+        doc = parse(path)
+        return doc[0] if doc else None
+    except (OSError, UnicodeError):
+        return None
+
+
+def safe_article(article):
+    for link in article.select("a[href]"):
+        if not link["href"].startswith(("https://", "http://")):
+            del link["href"]
+    # Prefix IDs to keep author-defined anchors separate from application controls.
+    for section in article.select("section"):
+        section["id"] = "block-" + section["id"]
+    return nh3.clean(
+        article.decode_contents(),
+        tags=TAGS,
+        attributes={"section": {"id"}, "a": {"href"}},
+        url_schemes={"http", "https"},
+    )
+
+
+class Note(BaseModel):
+    block: str = Field(max_length=512)
+    start: int = Field(ge=0)
+    quote: str = Field(min_length=1, max_length=4000)
+    body: str = Field(max_length=4000)
+
+
+class Position(BaseModel):
+    fraction: float = Field(ge=0, le=1)
+
+
+def create_app(root: Path, data: Path, roots: list[Path]) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/ui", StaticFiles(directory=UI))
+    template = Environment(loader=FileSystemLoader(UI), autoescape=True).get_template(
+        "reader.html"
+    )
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    scan_lock = Lock()
+
+    @contextmanager
+    def database():
+        db = sqlite3.connect(data / "reader.sqlite3")
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    with database() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS revisions(
+          report TEXT, rev TEXT, title TEXT, html TEXT, fraction REAL DEFAULT 0,
+          created TEXT DEFAULT (datetime('now','localtime')), PRIMARY KEY(report,rev));
+        CREATE TABLE IF NOT EXISTS notes(
+          id INTEGER PRIMARY KEY, report TEXT, rev TEXT, block TEXT, start INTEGER,
+          quote TEXT, body TEXT);
+        """)
+
+    @app.middleware("http")
+    async def guard(req: Request, call_next):
+        host = req.headers.get("host", "")
+        if not re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", host):
+            return HTMLResponse("Invalid host", 403)
+        if req.method not in {"GET", "HEAD"} and (
+            req.headers.get("origin") != f"http://{host}"
+            or req.headers.get("x-outtray") != "reader"
+        ):
+            return HTMLResponse("Invalid origin", 403)
+        response = await call_next(req)
+        response.headers.update(
+            {
+                "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+                "Referrer-Policy": "no-referrer",
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            }
+        )
+        return response
+
+    def discover(db):
+        found = defaultdict(dict)
+        for folder in roots:
+            if folder.resolve() != folder.absolute() or not folder.is_relative_to(root):
+                continue
+            for parent, dirs, files in os.walk(folder):
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                for name in files:
+                    path = Path(parent) / name
+                    if name.startswith(".") or path.is_symlink():
+                        continue
+                    try:
+                        parsed = parse(path)
+                    except (OSError, UnicodeError):
+                        continue
+                    if parsed:
+                        key, rev, title, article = parsed
+                        found[key][path] = rev, title, article
+        current = {}
+        for key, entries in found.items():
+            if len(entries) != 1:
+                continue
+            path, (rev, title, article) = next(iter(entries.items()))
+            if (
+                db.execute(
+                    "SELECT 1 FROM revisions WHERE report=? AND rev=?", (key, rev)
+                ).fetchone()
+                is None
+            ):
+                db.execute(
+                    "INSERT INTO revisions(report,rev,title,html) VALUES(?,?,?,?)",
+                    (key, rev, title, safe_article(article)),
+                )
+            current[key] = rev
+        return current, {k: list(v) for k, v in found.items() if len(v) > 1}
+
+    @app.get("/", response_class=HTMLResponse)
+    def shelf():
+        with scan_lock, database() as db:
+            current, conflicts = discover(db)
+            items = [
+                dict(row)
+                for row in db.execute(
+                    "SELECT report,rev,title,fraction,created FROM revisions ORDER BY rowid DESC"
+                )
+                if current.get(row["report"]) == row["rev"]
+            ]
+            return template.render(items=items, conflicts=conflicts)
+
+    @app.get("/r/{key}", response_class=HTMLResponse)
+    def read(key: str, v: str | None = None):
+        with scan_lock, database() as db:
+            current, conflicts = discover(db)
+            if key in conflicts:
+                raise HTTPException(409, "报告 ID 冲突，请在书架查看重复路径")
+            if key not in current:
+                raise HTTPException(404, "未找到报告")
+            rev = v or current[key]
+            row = db.execute(
+                "SELECT * FROM revisions WHERE report=? AND rev=?", (key, rev)
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "未找到版本")
+            versions = db.execute(
+                "SELECT rev,created FROM revisions WHERE report=? ORDER BY rowid DESC",
+                (key,),
+            )
+            notes = db.execute(
+                "SELECT * FROM notes WHERE report=? AND rev=? ORDER BY id", (key, rev)
+            )
+            return template.render(
+                doc=row, versions=versions, notes=notes, current=current[key]
+            )
+
+    def check(db, key, rev):
+        if not db.execute(
+            "SELECT 1 FROM revisions WHERE report=? AND rev=?", (key, rev)
+        ).fetchone():
+            raise HTTPException(404)
+
+    @app.post("/state/{key}/{rev}/notes")
+    def add(key: str, rev: str, note: Note):
+        with database() as db:
+            check(db, key, rev)
+            cur = db.execute(
+                "INSERT INTO notes(report,rev,block,start,quote,body) VALUES(?,?,?,?,?,?)",
+                (key, rev, note.block, note.start, note.quote, note.body),
+            )
+            return {"id": cur.lastrowid}
+
+    @app.delete("/state/{key}/{rev}/notes/{identity}")
+    def remove(key: str, rev: str, identity: int):
+        with database() as db:
+            db.execute(
+                "DELETE FROM notes WHERE report=? AND rev=? AND id=?",
+                (key, rev, identity),
+            )
+
+    @app.post("/state/{key}/{rev}/position")
+    def save(key: str, rev: str, position: Position):
+        with database() as db:
+            check(db, key, rev)
+            db.execute(
+                "UPDATE revisions SET fraction=? WHERE report=? AND rev=?",
+                (position.fraction, key, rev),
+            )
+
+    return app
