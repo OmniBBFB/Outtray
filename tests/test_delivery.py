@@ -1,8 +1,12 @@
+import json
+import sys
+from unittest.mock import Mock
+
 import pytest
 from fastapi.testclient import TestClient
 
 from outtray import opener, storage
-from outtray.cli import BASE, application, link
+from outtray.cli import BASE, application, link, main
 
 
 @pytest.fixture
@@ -76,3 +80,43 @@ def test_registered_handler_opt_in(tmp_path, monkeypatch):
         opener.make_uri(root, md)
     cfg.write_text(cfg.read_text().replace("opaque", "native"))
     assert opener.resolve_uri(root, opener.make_uri(root, md)) == md
+
+
+@pytest.mark.parametrize("name", ["中文 # %2F.md", "data.csv", "page.html", ""])
+@pytest.mark.parametrize("dry", [True, False])
+def test_desktop_delivery_url(setup, monkeypatch, capsys, name, dry):
+    root, bundle, _ = setup
+    path = bundle / name
+    if name:
+        path.touch()
+    url = link(root, path)
+    expected = opener.launch(root, opener.make_uri(root, path), dry_run=True)
+    popen = Mock()
+    monkeypatch.setattr("subprocess.Popen", popen)
+    flags = ["--dry-run"] if dry else []
+    monkeypatch.setattr(
+        sys, "argv", ["outtray", "--root", str(root), "open", *flags, url]
+    )
+    main()
+    assert json.loads(capsys.readouterr().out) == expected
+    if dry:
+        popen.assert_not_called()
+    else:
+        assert popen.call_args.args == (expected,)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://127.0.0.1:8766/open/test",
+        "http://127.0.0.1:8766@evil.example/open/test",
+        "HTTP://127.0.0.1:8766/open/test",
+        BASE + "/r/report",
+        BASE + "/open/" + "a" * 32 + "/%2E%2E/file",
+        BASE + "/open/" + "a" * 32 + "/file?query",
+    ],
+)
+def test_untrusted_delivery_url(monkeypatch, url):
+    monkeypatch.setattr(sys, "argv", ["outtray", "open", "--dry-run", url])
+    with pytest.raises(ValueError):
+        main()
