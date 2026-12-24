@@ -76,12 +76,36 @@ def verify(tmp):
         expect(page.locator(".note p")).to_have_text("跨版本测试")
         page.set_viewport_size({"width": 390, "height": 810})
         assert page.evaluate("document.body.scrollWidth<=innerWidth")
+        study = new / "study.html"
+        study.write_text("""<title>自测</title>
+        <meta name="outtray:report" content="1"><meta name="outtray:id" content="study">
+        <article><section id="intro" data-study="practice">练习</section>
+        <section id="Q01" data-topic="图" data-priority="P0"><h2>拓扑排序</h2>
+        <details><summary>答案</summary>入度</details></section>
+        <section id="Q02" data-topic="树" data-priority="P1"><h2>遍历</h2>
+        <details><summary>答案</summary>前序</details></section></article>""")
+        page.goto(base + "/r/study")
+        expect(page.locator("select.rating:visible")).to_have_count(1)
+        page.click("#clear")
+        rating = page.locator("#block-Q02 select.rating")
+        with page.expect_response(
+            lambda r: r.url.endswith("/ratings") and r.request.method == "POST" and r.ok
+        ):
+            rating.select_option("partial")
+        page.reload()
+        page.click('button[data-filter="review"]')
+        expect(rating).to_be_visible()
+        expect(rating).to_have_value("partial")
+        expect(page.locator("#block-Q01")).to_be_hidden()
+        page.click("#expand")
+        expect(page.locator("#block-Q02 details[open]")).to_be_visible()
+        assert page.evaluate("document.body.scrollWidth<=innerWidth")
         assert not errors, errors
         browser.close()
         server.should_exit = True
         thread.join(3)
         print(
-            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision and narrow layout"
+            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review and narrow layout"
         )
 
 

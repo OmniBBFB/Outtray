@@ -120,7 +120,11 @@ def safe_article(article):
             del link["href"]
     intro = article.find("section")
     deck = intro.get("data-study", "")
-    study = re.fullmatch(IDENTIFIER, deck)
+    study = (
+        intro.parent is article
+        and intro["id"] == "intro"
+        and re.fullmatch(IDENTIFIER, deck)
+    )
     # Prefix IDs to keep author-defined anchors separate from application controls.
     for section in article.select("section"):
         key = section["id"]
@@ -131,6 +135,7 @@ def safe_article(article):
             section["data-study"] = deck
         elif (
             study
+            and section.parent is article
             and re.fullmatch(IDENTIFIER, key)
             and priority in {"P0", "P1", "P2"}
             and topic

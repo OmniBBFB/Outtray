@@ -165,8 +165,11 @@ def test_ratings_reject_invalid_patches_atomically(reader):
         patch = {"Q01": "yes", **invalid}
         assert c.post(path, headers=HEADERS, json=patch).status_code == 422
     assert c.get(path).json() == {}
-    plain = STUDY.replace('data-study="csc-agent-interview"', "")
-    p.write_text(plain)
-    c.get(READ).raise_for_status()
-    response = c.post(ratings_path(plain), headers=HEADERS, json={"Q01": "yes"})
-    assert response.status_code == 422
+    for plain in [
+        STUDY.replace('data-study="csc-agent-interview"', ""),
+        STUDY.replace('id="intro"', 'id="wrong"'),
+    ]:
+        p.write_text(plain)
+        c.get(READ).raise_for_status()
+        response = c.post(ratings_path(plain), headers=HEADERS, json={"Q01": "yes"})
+        assert response.status_code == 422

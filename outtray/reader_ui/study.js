@@ -7,7 +7,6 @@ function initStudy(intro, send, state) {
     const select = el('study-rating').content.firstElementChild.cloneNode(true);
     select.dataset.id = id;
     select.setAttribute('aria-label', id + ' 自测状态');
-    // Keep all report text ahead of the control so note offsets stay stable.
     card.append(select);
     return {card, id, text, select, details: card.querySelector('details')};
   });

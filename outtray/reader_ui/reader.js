@@ -36,7 +36,8 @@ function initReader() {
     a.href = '#' + encodeURIComponent(block.id);
     a.textContent = block.querySelector('h1,h2,h3,h4')?.textContent || '章节 ' + (i+1);
     if (reveal) {
-      if (block.dataset.topic) a.textContent = block.id.slice(6) + ' · ' + a.textContent;
+      if (block === intro) a.textContent = '题库首页';
+      if (block.dataset.topic) a.textContent = block.id.slice('block-'.length) + ' · ' + a.textContent;
       a.onclick = () => reveal(block);
     }
     el('toc').append(a);
