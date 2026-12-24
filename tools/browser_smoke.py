@@ -109,7 +109,7 @@ def verify(tmp):
         <meta name="outtray:report" content="1"><meta name="outtray:id" content="first">
         <article><section id="overview"><h2>概览</h2><p><a href="/r/a">12/19</a>
         <a href="http://127.0.0.1:8766/r/b">12/20</a> 12/21</p>
-        <p><a href="/r/study">练习材料</a></p></section></article>""")
+        <p>周一概览</p><p><a href="/r/study">练习材料</a></p></section></article>""")
         (daily / "2026-12-21.ref").write_text("first")
         page.goto(base + "/r/first")
         expect(page.get_by_text("12/20", exact=True)).to_be_hidden()
@@ -137,18 +137,31 @@ def verify(tmp):
         <meta name="outtray:report" content="1"><meta name="outtray:id" content="week">
         <article><section id="summary"><p>本周工作</p></section></article>""")
         page.goto(base + "/?shelf=daily#workdays")
-        expect(page).to_have_url(base + "/?shelf=work")
+        expect(page).to_have_url(base + "/?shelf=calendar")
         page.click('[data-day="2026-12-21"]')
-        expect(page.locator(".results p")).to_have_text("周一改动")
-        expect(page.locator(".card")).to_have_attribute(
+        expect(page.locator(".results p")).to_have_text(["周一概览", "周一改动"])
+        expect(page.locator(".card[data-kind=workdays]")).to_have_attribute(
             "href", "/r/days#block-day-2026-12-21"
+        )
+        calendar_link = page.locator('.chronology a[href^="/?shelf=calendar"]').first
+        page.locator(".card[data-kind=workdays]").click()
+        expect(page).to_have_url(base + "/r/days#block-day-2026-12-21")
+        calendar_link.click()
+        expect(page.locator("[data-day].selected")).to_have_attribute(
+            "data-day", "2026-12-21"
+        )
+        page.locator(".card[data-kind=daily]").click()
+        expect(page).to_have_url(base + "/r/first")
+        calendar_link.click()
+        expect(page.locator("[data-day].selected")).to_have_attribute(
+            "data-day", "2026-12-21"
         )
         page.click('[data-week="2026-12-21"]')
         expect(page.locator(".results p")).to_have_text("本周工作")
         assert page.evaluate("document.body.scrollWidth<=innerWidth")
         page.locator(".card").click()
         expect(page).to_have_url(base + "/r/week")
-        page.locator('.chronology a[href^="/?shelf=work"]').first.click()
+        calendar_link.click()
         expect(page.locator("[data-week].selected")).to_have_attribute(
             "data-week", "2026-12-21"
         )
@@ -157,7 +170,7 @@ def verify(tmp):
         server.should_exit = True
         thread.join(3)
         print(
-            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation, work calendar and narrow layout"
+            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation, shared calendar and narrow layout"
         )
 
 

@@ -15,13 +15,14 @@ class Period(NamedTuple):
     start: date
 
     @property
+    def is_digest(self):
+        return self.kind == "workdays" and self.start != self.end
+
+    @property
     def label(self):
-        return (
-            self.start.isoformat()
-            if self.kind == "daily"
-            or (self.kind == "workdays" and self.start == self.end)
-            else f"{self.start} 至 {self.end}"
-        )
+        if self.kind == "weekly" or self.is_digest:
+            return f"{self.start} 至 {self.end}"
+        return self.start.isoformat()
 
 
 def period_for(path: Path) -> Period | None:
@@ -55,19 +56,16 @@ def classify(candidates, current):
 
 
 def shelves(items, periods, shelf):
-    groups = {kind: [] for kind in ("reports", "daily", "work")}
-    groups["all"] = items
+    reports = []
     for item in items:
         period = periods.get(item["report"])
         if period:
             item["period"] = period.label
-            groups["daily" if period.kind == "daily" else "work"].append(item)
         else:
-            groups["reports"].append(item)
-    groups["daily"].sort(key=lambda item: periods[item["report"]], reverse=True)
+            reports.append(item)
     return dict(
-        counts={kind: len(group) for kind, group in groups.items()},
-        items=[] if shelf == "work" else groups[shelf],
+        counts=dict(reports=len(reports), calendar=len(periods), all=len(items)),
+        items={"reports": reports, "calendar": [], "all": items}[shelf],
     )
 
 

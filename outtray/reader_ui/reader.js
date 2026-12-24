@@ -1,8 +1,12 @@
 const el = id => document.getElementById(id);
 const all = query => [...document.querySelectorAll(query)];
 
-if (location.hash === '#workdays' && new URLSearchParams(location.search).get('shelf') === 'daily') {
-  location.replace('/?shelf=work');
+if (location.hash === '#workdays') {
+  const query = new URLSearchParams(location.search);
+  if (query.get('shelf') === 'daily') {
+    query.set('shelf', 'calendar');
+    history.replaceState(null, '', '/?' + query);
+  }
 }
 
 if (el('logout')) el('logout').onclick = async () => {
@@ -45,7 +49,19 @@ function initReader() {
   const daily = el('report').dataset.daily;
   if (daily) hideBatchLinks(daily);
   const blocks = all('#report section[id]');
-  const state = document.querySelector('main').dataset.state;
+  const {state, days} = document.querySelector('main').dataset;
+  if (days) {
+    const bySection = new Map(Object.entries(JSON.parse(days)));
+    const links = all('.chronology .calendar-link');
+    const calendar = new URL(links[0].href);
+    const end = calendar.searchParams.get('day');
+    function syncCalendarLinks() {
+      calendar.searchParams.set('day', bySection.get(location.hash.slice(1)) ?? end);
+      for (const link of links) link.href = calendar.pathname + calendar.search;
+    }
+    syncCalendarLinks();
+    window.addEventListener('hashchange', syncCalendarLinks);
+  }
   async function send(path, body, method = 'POST') {
     const response = await fetch(state + path, {
       method, keepalive: true, headers: {'Content-Type': 'application/json','X-Outtray': 'reader'},

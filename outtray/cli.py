@@ -26,7 +26,7 @@ def link(root: Path, path: Path) -> str:
         and not is_link
         and path.is_dir()
     ):
-        shelf = "work" if path.name == "workdays" else path.name
+        shelf = "weekly" if path.name == "weekly" else "calendar"
         return f"{BASE}/?shelf={shelf}"
     if handler["reader"] and (key := report_id(path)):
         return f"{BASE}/r/{key}"

@@ -1,5 +1,6 @@
-<div class="work-layout">
-<section class="calendar" aria-label="工作汇报日历">
+{% set daily_labels = {'daily': '个人日报', 'workdays': '工作日报'} %}
+<div class="calendar-layout">
+<section class="calendar" aria-label="日报与周报日历">
 <div class="month">
 <h2>{{ cal.month[:4] }} 年 {{ cal.month[5:]|int }} 月</h2>
 <a href="{{ cal.today_url }}">今天</a>
@@ -8,17 +9,19 @@
 {% else %}<span aria-disabled="true" aria-label="{{ label }}">{{ arrow }}</span>{% endif %}
 {% endfor %}
 </div>
-<table aria-label="{{ cal.month }} 工作日报与周报">
+<table aria-label="{{ cal.month }} 日报与周报">
 <colgroup><col span="7"><col class="weekly"></colgroup>
 <thead><tr>{% for day in '一二三四五六日' %}<th scope="col">{{ day }}</th>{% endfor %}<th scope="col">周报</th></tr></thead>
 <tbody>
 {% for row in cal.rows %}
 <tr{% if row.week.selected %} class="selected-week"{% endif %}>
 {% for day in row.days %}
+{% set kinds = daily_labels|select('in', day.kinds)|list %}
 <td{% if not day.date.startswith(cal.month) %} class="adjacent"{% endif %}>
-<a data-day="{{ day.date }}" href="{{ day.url }}" aria-label="{{ '已选，' if day.selected }}{{ day.label }}，{{ day.count }} 篇工作日报"
+<a data-day="{{ day.date }}" href="{{ day.url }}" aria-label="{{ '已选，' if day.selected }}{{ day.label }}，{{ day.count }} 篇日报{% for kind in kinds %}，{{ daily_labels[kind] }}{% endfor %}"
    {% if day.today %}aria-current="date"{% endif %} {% if day.selected %}class="selected"{% endif %}>
-{{ day.date[-2:]|int }}{% if day.count %}<span class="dot"></span>{% endif %}
+{{ day.date[-2:]|int }}
+{% if kinds %}<span class="dots" aria-hidden="true">{% for kind in kinds %}<span class="dot {{ kind }}"></span>{% endfor %}</span>{% endif %}
 </a>
 </td>
 {% endfor %}
@@ -30,23 +33,26 @@
 {% endfor %}
 </tbody>
 </table>
-<p><span class="dot"></span> 有日报　·　点日期看日报，点篇数看周报。周报按结束日归周。</p>
+<p class="legend">
+{% for kind, label in daily_labels.items() %}<span><span class="dot {{ kind }}"></span> {{ label }}</span>{% endfor %}
+<span>周报按结束日归周</span>
+</p>
 </section>
 <section class="results">
-{% set kind = '工作日报' if cal.mode == 'day' else '工作周报' %}
-<small>{{ kind }}</small>
 <h2>{{ cal.label }}</h2>
 {% for entry in cal.entries %}
-<a class="card" href="{{ entry.url }}">
+{% set label = daily_labels.get(entry.kind, '工作周报') %}
+{% set title = entry.title.removeprefix(entry.period ~ ' ') %}
+<a class="card" data-kind="{{ entry.kind }}" href="{{ entry.url }}">
 <div>
-{% if cal.mode == 'week' %}<small class="period">{{ entry.period }}</small>{% endif %}
-<strong>{{ entry.title.removeprefix(entry.period ~ ' ') }}</strong>
+{% if entry.kind == 'weekly' %}<small class="period">{{ entry.period }}</small>{% endif %}
+<strong>{% if entry.kind in daily_labels %}<span class="dot {{ entry.kind }}"></span> {% endif %}{% if label not in title %}{{ label }} · {% endif %}{{ title }}</strong>
 </div>
 <small>查看原文 ↗</small>
 </a>
 {% for paragraph in entry.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
 {% else %}
-<p>暂未收录{{ '当天' if cal.mode == 'day' else '本周' }}的{{ kind }}。</p>
+<p>暂未收录{{ '当天的日报' if cal.mode == 'day' else '本周的工作周报' }}。</p>
 {% endfor %}
 </section>
 </div>

@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="/ui/icon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% set shelves = {'reports': '普通报告', 'daily': '个人日报', 'work': '工作汇报', 'all': '全部'} %}
+{% set shelves = {'reports': '普通报告', 'calendar': '日报与周报', 'all': '全部'} %}
 <title>{% if doc %}{{ doc.title }} · {% elif shelf != 'reports' %}{{ shelves[shelf] }} · {% endif %}Outtray Reader</title>
 <link rel="stylesheet" href="/ui/reader.css">
 {% set study = doc and 'data-study=' in doc.html %}
@@ -22,11 +22,7 @@
 <a rel="{{ rel }}" href="/r/{{ neighbor.report }}">{{ label }}{{ dates(neighbor.period) }}</a>
 {% else %}<span>{{ '已是最早' if loop.first else '已是最新' }}</span>{% endif %}
 {% if loop.first %}
-{% if series.kind in ('workdays', 'weekly') %}
-<a href="/?shelf=work&amp;{{ 'day' if series.kind == 'workdays' else 'week' }}={{ series.end }}">工作汇报{{ dates(series.period) }}</a>
-{% else %}
-<a href="/?shelf={{ series.kind }}">{{ shelves[series.kind] }}{{ dates(series.period) }}</a>
-{% endif %}
+<a class="calendar-link" href="/?shelf=calendar&amp;{{ 'week' if series.kind == 'weekly' else 'day' }}={{ series.end }}">{{ shelves.calendar }}{{ dates(series.period) }}</a>
 {% endif %}
 {% endfor %}
 </div>
@@ -45,7 +41,7 @@
 {% endif %}
 </header>
 {% if not doc %}
-<main class="shelf{% if shelf == 'work' %} work{% endif %}">
+<main class="shelf{% if shelf == 'calendar' %} calendar-shelf{% endif %}">
 <small>OUTTRAY　/　READER</small>
 <h1>报告书架</h1>
 <div class="shelves" role="navigation" aria-label="报告分类">
@@ -53,7 +49,7 @@
 <a href="{{ '/' if key == 'reports' else '/?shelf=' ~ key }}"{% if shelf == key %} aria-current="page"{% endif %}>{{ label }} <small>{{ counts[key] }}</small></a>
 {% endfor %}
 </div>
-{% if shelf == 'work' %}
+{% if shelf == 'calendar' %}
 {% include 'calendar.html' %}
 {% else %}
 <input id="search" type="search" placeholder="按标题或日期查找报告　/" aria-label="搜索标题或日期">
@@ -76,7 +72,8 @@
 {% endif %}
 </main>
 {% else %}
-<main class="reading" data-state="/state/{{ doc.report }}/{{ doc.rev }}">
+<main class="reading" data-state="/state/{{ doc.report }}/{{ doc.rev }}"
+      {% if series and series.days %}data-days='{{ series.days|tojson }}'{% endif %}>
 {% if series %}{{ chronology() }}{% endif %}
 <nav>
 {% if series and not study %}<details id="date-toc" open><summary>目录</summary>{% else %}<small>目录</small>{% endif %}

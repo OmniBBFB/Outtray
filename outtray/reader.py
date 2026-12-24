@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .lan import LanAccess
 from .periods import classify, period_for, series_for, shelves
-from .work_calendar import work_calendar
+from .report_calendar import digest_sections, report_calendar
 
 UI = Path(__file__).with_name("reader_ui")
 MAX_ID_LENGTH = 100
@@ -311,7 +311,9 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def shelf(
-        shelf: Literal["reports", "daily", "work", "weekly", "all"] = "reports",
+        shelf: Literal[
+            "reports", "calendar", "all", "daily", "work", "weekly"
+        ] = "reports",
         day: str = "",
         week: str = "",
         month: str = "",
@@ -326,21 +328,20 @@ def create_app(
                 if current.get(row["report"]) == row["rev"]
             ]
             cal = None
-            if shelf in ("work", "weekly"):
+            if shelf in ("calendar", "daily", "work", "weekly"):
 
                 def documents():
                     for key, period in sorted(
                         periods.items(), key=lambda pair: pair[1], reverse=True
                     ):
-                        if period.kind != "daily":
-                            row = db.execute(
-                                "SELECT title,html FROM revisions WHERE report=? AND rev=?",
-                                (key, current[key]),
-                            ).fetchone()
-                            yield key, period, row["title"], row["html"]
+                        row = db.execute(
+                            "SELECT title,html FROM revisions WHERE report=? AND rev=?",
+                            (key, current[key]),
+                        ).fetchone()
+                        yield key, period, row["title"], row["html"]
 
-                cal = work_calendar(documents(), day, week, month, shelf == "weekly")
-                shelf = "work"
+                cal = report_calendar(documents(), day, week, month, shelf == "weekly")
+                shelf = "calendar"
             return template.render(
                 cal=cal,
                 shelf=shelf,
@@ -370,12 +371,18 @@ def create_app(
             notes = db.execute(
                 "SELECT * FROM notes WHERE report=? AND rev=? ORDER BY id", (key, rev)
             )
+            series = series_for(periods, key)
+            if series and periods[key].is_digest:
+                series["days"] = {
+                    section["id"]: day.isoformat()
+                    for section, day in digest_sections(row["html"], periods[key])
+                }
             return template.render(
                 doc=row,
                 versions=versions,
                 notes=notes,
                 current=current[key],
-                series=series_for(periods, key),
+                series=series,
             )
 
     def check(db, key, rev):

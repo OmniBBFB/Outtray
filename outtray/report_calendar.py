@@ -47,38 +47,67 @@ def paragraphs(node):
     ]
 
 
-def work_calendar(documents, day, week, month, weekly):
+def digest_sections(html, period):
+    article = BeautifulSoup(html, "html.parser")
+    for section in article.select("section[id]"):
+        if day := section_date(section, period):
+            yield section, day
+
+
+def brief(text):
+    return text[:120] + "…" if len(text) > 120 else text
+
+
+def personal_summary(article):
+    overview = article.select_one("section#block-overview")
+    for node in (overview, article):
+        if not node:
+            continue
+        for block in node.find_all("p"):
+            text = block.get_text(" ", strip=True)
+            if not text or re.fullmatch(r"\d{2}/\d{2}(?:\s+\d{2}/\d{2})+", text):
+                continue
+            return [text if node is overview else brief(text)]
+    return []
+
+
+def report_calendar(documents, day, week, month, weekly):
     today = date.today()
     entries = {"day": defaultdict(list), "week": defaultdict(list)}
     available = {}
     weekly_ends = []
     for key, period, title, html in documents:
+        entry = dict(
+            kind=period.kind, title=title, url=f"/r/{key}", period=period.label
+        )
+        if period.is_digest:
+            for section, value in digest_sections(html, period):
+                entries["day"][value].append(
+                    dict(
+                        entry,
+                        period=value.isoformat(),
+                        url=entry["url"] + "#" + quote(section["id"]),
+                        paragraphs=paragraphs(section),
+                    )
+                )
+                available[value] = "day"
+            continue
+
         article = BeautifulSoup(html, "html.parser")
-        entry = dict(title=title, url=f"/r/{key}", period=period.label)
         if period.kind == "weekly":
-            brief = " ".join(paragraphs(article))
-            if len(brief) > 120:
-                brief = brief[:120] + "…"
-            entries["week"][monday(period.end)].append(dict(entry, paragraphs=[brief]))
+            summary = brief(" ".join(paragraphs(article)))
+            entries["week"][monday(period.end)].append(
+                dict(entry, paragraphs=[summary])
+            )
             weekly_ends.append(period.end)
             available.setdefault(period.end, "week")
-        elif period.start == period.end:
-            entries["day"][period.end].append(
-                dict(entry, paragraphs=paragraphs(article))
-            )
-            available[period.end] = "day"
         else:
-            for section in article.select("section[id]"):
-                if value := section_date(section, period):
-                    entries["day"][value].append(
-                        dict(
-                            title=title,
-                            period=value.isoformat(),
-                            url=entry["url"] + "#" + quote(section["id"]),
-                            paragraphs=paragraphs(section),
-                        )
-                    )
-                    available[value] = "day"
+            reports = entries["day"][period.end]
+            if period.kind == "daily":
+                reports.insert(0, dict(entry, paragraphs=personal_summary(article)))
+            else:
+                reports.append(dict(entry, paragraphs=paragraphs(article)))
+            available[period.end] = "day"
 
     first = parse_date(month + "-01")
     if weekly:
@@ -110,18 +139,20 @@ def work_calendar(documents, day, week, month, weekly):
             )
         else:
             label += " 周" + "一二三四五六日"[value.weekday()]
+        reports = entries[kind].get(value, [])
         return dict(
             date=value.isoformat(),
             label=label,
-            count=len(entries[kind].get(value, [])),
+            count=len(reports),
+            kinds={report["kind"] for report in reports},
             selected=mode == kind and selected == value,
             today=value == today,
-            url=f"/?shelf=work&{kind}={max(value, first) if kind == 'week' else value}",
+            url=f"/?shelf=calendar&{kind}={max(value, first) if kind == 'week' else value}",
         )
 
     def month_url(value):
         if 1 < value.year < 9999:
-            return f"/?shelf=work&month={value.isoformat()[:7]}"
+            return f"/?shelf=calendar&month={value.isoformat()[:7]}"
 
     rows = [
         dict(days=[cell("day", d) for d in days], week=cell("week", days[0]))
