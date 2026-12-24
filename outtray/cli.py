@@ -22,11 +22,12 @@ def link(root: Path, path: Path) -> str:
     if (
         handler["reader"]
         and path.parent == root / "mebrew"
-        and path.name in ("daily", "weekly")
+        and path.name in ("daily", "weekly", "workdays")
         and not is_link
         and path.is_dir()
     ):
-        return f"{BASE}/?shelf={path.name}"
+        shelf = "work" if path.name == "workdays" else path.name
+        return f"{BASE}/?shelf={shelf}"
     if handler["reader"] and (key := report_id(path)):
         return f"{BASE}/r/{key}"
     return opener.make_url(root, path)

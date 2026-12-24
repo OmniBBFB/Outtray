@@ -123,13 +123,41 @@ def verify(tmp):
         expect(page).to_have_url(base + "/r/second")
         page.locator("a[rel=prev]").last.click()
         expect(page).to_have_url(base + "/r/first")
+        expect(page.locator("#report h1")).to_have_text("周一")
         assert page.evaluate("document.body.scrollWidth<=innerWidth")
+        workdays = root / "mebrew/workdays"
+        workdays.mkdir()
+        (workdays / "2026-12-21_2026-12-22.html").write_text("""<title>工作日报</title>
+        <meta name="outtray:report" content="1"><meta name="outtray:id" content="days">
+        <article><section id="day-2026-12-21"><p>周一改动</p></section>
+        <section id="day-2026-12-22"><p>周二改动</p></section></article>""")
+        weekly = root / "mebrew/weekly"
+        weekly.mkdir()
+        (weekly / "2026-12-18_2026-12-24.html").write_text("""<title>工作周报</title>
+        <meta name="outtray:report" content="1"><meta name="outtray:id" content="week">
+        <article><section id="summary"><p>本周工作</p></section></article>""")
+        page.goto(base + "/?shelf=daily#workdays")
+        expect(page).to_have_url(base + "/?shelf=work")
+        page.click('[data-day="2026-12-21"]')
+        expect(page.locator(".results p")).to_have_text("周一改动")
+        expect(page.locator(".card")).to_have_attribute(
+            "href", "/r/days#block-day-2026-12-21"
+        )
+        page.click('[data-week="2026-12-21"]')
+        expect(page.locator(".results p")).to_have_text("本周工作")
+        assert page.evaluate("document.body.scrollWidth<=innerWidth")
+        page.locator(".card").click()
+        expect(page).to_have_url(base + "/r/week")
+        page.locator('.chronology a[href^="/?shelf=work"]').first.click()
+        expect(page.locator("[data-week].selected")).to_have_attribute(
+            "data-week", "2026-12-21"
+        )
         assert not errors, errors
         browser.close()
         server.should_exit = True
         thread.join(3)
         print(
-            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation and narrow layout"
+            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation, work calendar and narrow layout"
         )
 
 

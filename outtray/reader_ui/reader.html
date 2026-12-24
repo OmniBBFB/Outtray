@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="/ui/icon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% set shelves = {'reports': '普通报告', 'daily': 'MeBrew 日报', 'weekly': 'MeBrew 周报', 'all': '全部'} %}
+{% set shelves = {'reports': '普通报告', 'daily': '个人日报', 'work': '工作汇报', 'all': '全部'} %}
 <title>{% if doc %}{{ doc.title }} · {% elif shelf != 'reports' %}{{ shelves[shelf] }} · {% endif %}Outtray Reader</title>
 <link rel="stylesheet" href="/ui/reader.css">
 {% set study = doc and 'data-study=' in doc.html %}
@@ -22,8 +22,11 @@
 <a rel="{{ rel }}" href="/r/{{ neighbor.report }}">{{ label }}{{ dates(neighbor.period) }}</a>
 {% else %}<span>{{ '已是最早' if loop.first else '已是最新' }}</span>{% endif %}
 {% if loop.first %}
-{% set target = 'daily#workdays' if series.kind == 'workdays' else series.kind %}
-<a href="/?shelf={{ target }}">{{ '工作日报合辑' if series.kind == 'workdays' else shelves[series.kind] }}{{ dates(series.period) }}</a>
+{% if series.kind in ('workdays', 'weekly') %}
+<a href="/?shelf=work&amp;{{ 'day' if series.kind == 'workdays' else 'week' }}={{ series.end }}">工作汇报{{ dates(series.period) }}</a>
+{% else %}
+<a href="/?shelf={{ series.kind }}">{{ shelves[series.kind] }}{{ dates(series.period) }}</a>
+{% endif %}
 {% endif %}
 {% endfor %}
 </div>
@@ -42,7 +45,7 @@
 {% endif %}
 </header>
 {% if not doc %}
-<main class="shelf">
+<main class="shelf{% if shelf == 'work' %} work{% endif %}">
 <small>OUTTRAY　/　READER</small>
 <h1>报告书架</h1>
 <div class="shelves" role="navigation" aria-label="报告分类">
@@ -50,6 +53,9 @@
 <a href="{{ '/' if key == 'reports' else '/?shelf=' ~ key }}"{% if shelf == key %} aria-current="page"{% endif %}>{{ label }} <small>{{ counts[key] }}</small></a>
 {% endfor %}
 </div>
+{% if shelf == 'work' %}
+{% include 'calendar.html' %}
+{% else %}
 <input id="search" type="search" placeholder="按标题或日期查找报告　/" aria-label="搜索标题或日期">
 {% for key, paths in conflicts.items() %}
 <details open><summary>报告 ID 重复 · {{ key }}</summary>{% for p in paths %}<div>{{ p }}</div>{% endfor %}</details>
@@ -65,14 +71,9 @@
 {% endfor %}
 {% endmacro %}
 {{ cards(items) }}
-{% if workdays %}
-<section id="workdays">
-<h2>工作日报合辑 <small>{{ counts.workdays }}</small></h2>
-{{ cards(workdays) }}
-</section>
-{% endif %}
-{% if not items and not workdays %}<p>尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。</p>{% endif %}
+{% if not items %}<p>尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。</p>{% endif %}
 <p id="no-matches" hidden>没有匹配的报告。可以换个关键词，或到“全部”中搜索。</p>
+{% endif %}
 </main>
 {% else %}
 <main class="reading" data-state="/state/{{ doc.report }}/{{ doc.rev }}">

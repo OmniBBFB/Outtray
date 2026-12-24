@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from .lan import LanAccess
 from .periods import classify, period_for, series_for, shelves
+from .work_calendar import work_calendar
 
 UI = Path(__file__).with_name("reader_ui")
 MAX_ID_LENGTH = 100
@@ -309,7 +310,12 @@ def create_app(
         return current, conflicts, classify(candidates, current)
 
     @app.get("/", response_class=HTMLResponse)
-    def shelf(shelf: Literal["reports", "daily", "weekly", "all"] = "reports"):
+    def shelf(
+        shelf: Literal["reports", "daily", "work", "weekly", "all"] = "reports",
+        day: str = "",
+        week: str = "",
+        month: str = "",
+    ):
         with scan_lock, database() as db:
             current, conflicts, periods = discover(db)
             items = [
@@ -319,7 +325,24 @@ def create_app(
                 )
                 if current.get(row["report"]) == row["rev"]
             ]
+            cal = None
+            if shelf in ("work", "weekly"):
+
+                def documents():
+                    for key, period in sorted(
+                        periods.items(), key=lambda pair: pair[1], reverse=True
+                    ):
+                        if period.kind != "daily":
+                            row = db.execute(
+                                "SELECT title,html FROM revisions WHERE report=? AND rev=?",
+                                (key, current[key]),
+                            ).fetchone()
+                            yield key, period, row["title"], row["html"]
+
+                cal = work_calendar(documents(), day, week, month, shelf == "weekly")
+                shelf = "work"
             return template.render(
+                cal=cal,
                 shelf=shelf,
                 conflicts=conflicts,
                 lan=lan is not None,

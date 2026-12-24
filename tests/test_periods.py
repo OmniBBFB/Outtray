@@ -6,7 +6,7 @@ from outtray import reader
 from outtray.cli import BASE, link
 
 
-def write(root, name, key):
+def write(root, name, key, body='<section id="x">One</section>'):
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix == ".ref":
@@ -15,7 +15,7 @@ def write(root, name, key):
         path.write_text(
             f'<title>{key}</title><meta name="outtray:report" content="1">'
             f'<meta name="outtray:id" content="{key}">'
-            '<article><section id="x">One</section></article>'
+            f"<article>{body}</article>"
         )
     return path
 
@@ -51,11 +51,8 @@ def test_current_series_across_batches(tmp_path, client):
     write(tmp_path, "mebrew/weekly/2026-09-01_2026-09-07.html", "week")
     write(tmp_path, "agent/ordinary.html", "ordinary")
     assert cards(client, "/") == ["/r/ordinary"]
-    assert cards(client, "/?shelf=daily") == ["/r/new", "/r/mid", "/r/old", "/r/group"]
-    assert (
-        "/r/group"
-        == page(client, "/?shelf=daily").select_one("#workdays .card")["href"]
-    )
+    assert cards(client, "/?shelf=daily") == ["/r/new", "/r/mid", "/r/old"]
+    assert "/r/group" in cards(client, "/?shelf=all")
     assert cards(client, "/?shelf=weekly") == ["/r/week"]
     assert len(cards(client, "/?shelf=all")) == 6
     old = page(client, f"/r/mid?v={rev}")
@@ -71,6 +68,11 @@ def test_weekly_order_uses_end_date(tmp_path, client):
     write(tmp_path, "mebrew/weekly/2026-12-27_2027-01-01.html", "short")
     write(tmp_path, "mebrew/weekly/2026-12-25_2027-01-03.html", "long")
     assert cards(client, "/?shelf=weekly") == ["/r/long", "/r/short"]
+    january = page(client, "/?shelf=work&month=2027-01")
+    week = january.select_one('[data-week="2026-12-28"]')
+    selected = page(client, week["href"])
+    assert "2027 年 1 月" in selected.select_one(".month h2").text
+    assert [a["href"] for a in selected.select(".card")] == ["/r/long", "/r/short"]
     assert page(client, "/r/short").select_one("a[rel=next]")["href"] == "/r/long"
 
 
@@ -102,10 +104,11 @@ def test_shelf_link(tmp_path, monkeypatch):
     cfg.write_text(
         '[[handlers]]\nname="mebrew"\nskill="mebrew"\nroot="mebrew"\nreader=true'
     )
-    for kind in ("daily", "weekly"):
+    for kind in ("daily", "weekly", "workdays"):
         folder = tmp_path / "mebrew" / kind
         folder.mkdir(parents=True)
-        assert link(tmp_path, folder) == BASE + "/?shelf=" + kind
+        shelf = "work" if kind == "workdays" else kind
+        assert link(tmp_path, folder) == BASE + "/?shelf=" + shelf
     alias = tmp_path / "mebrew" / "alias"
     alias.symlink_to(folder)
     with pytest.raises(ValueError):
@@ -113,3 +116,52 @@ def test_shelf_link(tmp_path, monkeypatch):
     cfg.write_text(cfg.read_text().replace("true", "false"))
     with pytest.raises(ValueError):
         link(tmp_path, folder)
+
+
+def test_sparse_digest_and_personal_isolation(tmp_path, client):
+    write(tmp_path, "mebrew/daily/2026-12-25.html", "private")
+    write(tmp_path, "mebrew/weekly/2026-12-18_2026-12-24.html", "weekly")
+    write(tmp_path, "mebrew/workdays/2026-12-21_2026-12-25.ref", "digest")
+    path = write(
+        tmp_path,
+        "agent/source.html",
+        "digest",
+        """
+        <section id="mon"><h2>12 月 21 日　周一</h2><p>Monday</p></section>
+        <section id="day-2026-12-24"><p>Thursday</p><script>hidden</script></section>
+        <section id="day-2026-12-26"><p>Outside</p></section>
+        <section id="other"><h2>12 月 32 日</h2><p>Unknown</p></section>
+    """,
+    )
+    work = "/?shelf=work"
+    assert cards(client, work) == ["/r/digest#block-day-2026-12-24"]
+    result = page(client, work)
+    assert "Thursday" in result.text
+    for text in ("private", "hidden", "Monday", "Outside", "Unknown"):
+        assert text not in result.text
+    assert cards(client, work + "&day=2026-12-21") == ["/r/digest#block-mon"]
+    assert not cards(client, work + "&day=2026-12-22")
+    assert not cards(client, work + "&day=2026-12-26")
+    assert cards(client, work + "&week=2026-12-27") == ["/r/weekly"]
+    assert not cards(client, work + "&week=2026-12-28")
+    assert cards(client, "/?shelf=daily") == ["/r/private"]
+    path.write_text(path.read_text().replace("Thursday", "Updated"))
+    assert "Updated" in page(client, work).text
+
+
+def test_calendar_navigation(tmp_path, client):
+    write(tmp_path, "mebrew/workdays/2024-02-29.html", "leap")
+    work = "/?shelf=work"
+    month = page(client, work + "&month=2024-02")
+    assert cards(client, work + "&month=2024-02") == ["/r/leap"]
+    assert month.select_one("[data-day]")["data-day"] == "2024-01-29"
+    assert month.select_one("[data-week].selected") is None
+    assert month.select_one("[data-day].selected")["data-day"] == "2024-02-29"
+    assert not cards(client, month.select_one('[aria-label="下个月"]')["href"])
+    for query in (
+        "week=9999-12-31",
+        "day=2026-02-31",
+        "month=0000-00",
+        "month=0001-01",
+    ):
+        assert client.get(work + "&" + query).status_code == 200

@@ -6,17 +6,22 @@ from datetime import date
 from pathlib import Path
 from typing import NamedTuple
 
-KINDS = ("daily", "weekly", "workdays")
+KINDS = {"daily": (1,), "weekly": (2,), "workdays": (1, 2)}
 
 
 class Period(NamedTuple):
     kind: str
-    end: str
-    start: str
+    end: date
+    start: date
 
     @property
     def label(self):
-        return self.start if self.kind == "daily" else f"{self.start} 至 {self.end}"
+        return (
+            self.start.isoformat()
+            if self.kind == "daily"
+            or (self.kind == "workdays" and self.start == self.end)
+            else f"{self.start} 至 {self.end}"
+        )
 
 
 def period_for(path: Path) -> Period | None:
@@ -24,17 +29,19 @@ def period_for(path: Path) -> Period | None:
     if kind not in KINDS:
         return None
     parts = path.stem.split("_")
-    if len(parts) != (1 if kind == "daily" else 2):
+    if len(parts) not in KINDS[kind]:
         return None
-    for part in parts:
-        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", part):
-            return None
+    dates = [parse_date(part) for part in parts]
+    if all(dates) and dates[0] <= dates[-1]:
+        return Period(kind, dates[-1], dates[0])
+
+
+def parse_date(value: str) -> date | None:
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
         try:
-            date.fromisoformat(part)
+            return date.fromisoformat(value)
         except ValueError:
             return None
-    if parts[0] <= parts[-1]:
-        return Period(kind, parts[-1], parts[0])
 
 
 def classify(candidates, current):
@@ -48,21 +55,19 @@ def classify(candidates, current):
 
 
 def shelves(items, periods, shelf):
-    groups = {kind: [] for kind in ("reports", *KINDS)}
+    groups = {kind: [] for kind in ("reports", "daily", "work")}
     groups["all"] = items
     for item in items:
         period = periods.get(item["report"])
         if period:
             item["period"] = period.label
-            groups[period.kind].append(item)
+            groups["daily" if period.kind == "daily" else "work"].append(item)
         else:
             groups["reports"].append(item)
-    for kind in KINDS:
-        groups[kind].sort(key=lambda item: periods[item["report"]], reverse=True)
+    groups["daily"].sort(key=lambda item: periods[item["report"]], reverse=True)
     return dict(
         counts={kind: len(group) for kind, group in groups.items()},
-        items=groups[shelf],
-        workdays=groups["workdays"] if shelf == "daily" else [],
+        items=[] if shelf == "work" else groups[shelf],
     )
 
 
@@ -82,6 +87,8 @@ def series_for(periods, key):
 
     return dict(
         kind=period.kind,
+        start=period.start.isoformat(),
+        end=period.end.isoformat(),
         period=period.label,
         prev=neighbour(index - 1),
         next=neighbour(index + 1),
