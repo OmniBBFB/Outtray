@@ -20,6 +20,8 @@ Outtray 是为 Linux 终端用户设计的 Codex Skill。每次任务都有自�
 
 当天的任务在 `~/outputs/` 顶层有快捷入口。午夜只清理快捷方式，原件留在工作空间里。在工作空间之间移动整个任务目录后，原链接仍然可用。
 
+在 Reader 里，普通报告、[MeBrew 日报](http://127.0.0.1:8766/?shelf=daily)和[MeBrew 周报](http://127.0.0.1:8766/?shelf=weekly)各有入口。日报按实际日期连续阅读，补写后刷新即可看到前后篇。多日工作日报单列在日报页。要跨栏目搜索，选[全部](http://127.0.0.1:8766/?shelf=all)。[如何收录新旧报告](docs/reader.md#mebrew-日报和周报)
+
 ## 快速开始
 
 适用于 Linux 桌面。需要 Python 3.12+、[uv](https://docs.astral.sh/uv/)、systemd 用户服务、Neovim、`xdg-open`、`xdg-terminal-exec` 和安装在 `~/.cargo/bin/dufs` 的 [dufs](https://github.com/sigoden/dufs)。推荐使用 Kitty，其他终端可运行 `outtray open 文件路径`。
