@@ -14,10 +14,19 @@ from .opener import BASE
 def link(root: Path, path: Path) -> str:
     from .reader import report_id
 
+    is_link = path.is_symlink()
     path = path.resolve(strict=True)
     handler = storage.dispatch(root, path=path)
     if any(part.startswith(".") for part in path.relative_to(root).parts):
         raise ValueError("隐藏文件不参与交付")
+    if (
+        handler["reader"]
+        and path.parent == root / "mebrew"
+        and path.name in ("daily", "weekly")
+        and not is_link
+        and path.is_dir()
+    ):
+        return f"{BASE}/?shelf={path.name}"
     if handler["reader"] and (key := report_id(path)):
         return f"{BASE}/r/{key}"
     return opener.make_url(root, path)

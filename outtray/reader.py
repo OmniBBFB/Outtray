@@ -20,9 +20,12 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
 
 from .lan import LanAccess
+from .periods import classify, period_for, series_for, shelves
 
 UI = Path(__file__).with_name("reader_ui")
-IDENTIFIER = r"[A-Za-z0-9_-]{1,100}"
+MAX_ID_LENGTH = 100
+IDENTIFIER = rf"[A-Za-z0-9_-]{{1,{MAX_ID_LENGTH}}}"
+MAX_REFERENCE_BYTES = MAX_ID_LENGTH + len(b"\r\n")
 READER_LINK = re.compile(rf"/r/{IDENTIFIER}(?:#block-{IDENTIFIER})?")
 TAGS = {
     "section",
@@ -101,6 +104,19 @@ def parse(path: Path):
         soup.title.get_text(strip=True),
         soup.article,
     )
+
+
+def reference_id(path: Path):
+    if path.is_file():
+        with path.open("rb") as stream:
+            key = (
+                stream.read(MAX_REFERENCE_BYTES + 1)
+                .decode("ascii")
+                .removesuffix("\n")
+                .removesuffix("\r")
+            )
+            if re.fullmatch(IDENTIFIER, key):
+                return key
 
 
 def report_id(path: Path) -> str | None:
@@ -242,7 +258,9 @@ def create_app(
 
     def discover(db):
         found = defaultdict(dict)
-        for folder in roots:
+        candidates = []
+        mebrew = root / "mebrew"
+        for folder in dict.fromkeys(roots):
             if folder.resolve() != folder.absolute() or not folder.is_relative_to(root):
                 continue
             for parent, dirs, files in os.walk(folder):
@@ -251,13 +269,26 @@ def create_app(
                     path = Path(parent) / name
                     if name.startswith(".") or path.is_symlink():
                         continue
+                    period = None
+                    if (
+                        folder == mebrew
+                        and path.parent.parent == mebrew
+                        and path.suffix in (".ref", ".html")
+                    ):
+                        period = period_for(path)
                     try:
+                        if path.suffix == ".ref":
+                            if period and (key := reference_id(path)):
+                                candidates.append((period, key))
+                            continue
                         parsed = parse(path)
                     except (OSError, UnicodeError):
                         continue
                     if parsed:
                         key, rev, title, article = parsed
                         found[key][path] = rev, title, article
+                        if period:
+                            candidates.append((period, key))
         current = {}
         for key, entries in found.items():
             if len(entries) != 1:
@@ -274,12 +305,13 @@ def create_app(
                     (key, rev, title, safe_article(article)),
                 )
             current[key] = rev
-        return current, {k: list(v) for k, v in found.items() if len(v) > 1}
+        conflicts = {k: list(v) for k, v in found.items() if len(v) > 1}
+        return current, conflicts, classify(candidates, current)
 
     @app.get("/", response_class=HTMLResponse)
-    def shelf():
+    def shelf(shelf: Literal["reports", "daily", "weekly", "all"] = "reports"):
         with scan_lock, database() as db:
-            current, conflicts = discover(db)
+            current, conflicts, periods = discover(db)
             items = [
                 dict(row)
                 for row in db.execute(
@@ -288,13 +320,16 @@ def create_app(
                 if current.get(row["report"]) == row["rev"]
             ]
             return template.render(
-                items=items, conflicts=conflicts, lan=lan is not None
+                shelf=shelf,
+                conflicts=conflicts,
+                lan=lan is not None,
+                **shelves(items, periods, shelf),
             )
 
     @app.get("/r/{key}", response_class=HTMLResponse)
     def read(key: str, v: str | None = None):
         with scan_lock, database() as db:
-            current, conflicts = discover(db)
+            current, conflicts, periods = discover(db)
             if key in conflicts:
                 raise HTTPException(409, "报告 ID 冲突，请在书架查看重复路径")
             if key not in current:
@@ -313,7 +348,11 @@ def create_app(
                 "SELECT * FROM notes WHERE report=? AND rev=? ORDER BY id", (key, rev)
             )
             return template.render(
-                doc=row, versions=versions, notes=notes, current=current[key]
+                doc=row,
+                versions=versions,
+                notes=notes,
+                current=current[key],
+                series=series_for(periods, key),
             )
 
     def check(db, key, rev):

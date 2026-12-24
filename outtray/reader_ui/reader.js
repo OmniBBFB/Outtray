@@ -10,14 +10,36 @@ if (el('search')) {
     alert('退出失败，请检查连接后重试');
   };
   el('search').oninput = event => {
-    for (const a of all('.card')) a.hidden = !a.textContent.toLowerCase().includes(event.target.value.toLowerCase());
+    const query = event.target.value.trim().toLowerCase();
+    for (const a of all('.card')) a.hidden = !a.textContent.toLowerCase().includes(query);
+    if (el('workdays')) el('workdays').hidden = !document.querySelector('#workdays .card:not([hidden])');
+    el('no-matches').hidden = !query || !!document.querySelector('.card:not([hidden])');
   };
   document.onkeydown = e => { if (e.key === '/' && e.target !== el('search')) { e.preventDefault(); el('search').focus(); } };
 } else {
   initReader();
 }
 
+function hideBatchLinks(period) {
+  const date = period.slice(5).replace('-', '/');
+  for (const p of all('#report > #block-overview > p')) {
+    const dates = p.textContent.trim().split(/\s+/);
+    const links = [...p.children];
+    if (links.length < 2 || dates.length !== links.length + 1 || !dates.includes(date)) continue;
+    if (!dates.every(d => /^\d{2}\/\d{2}$/.test(d))) continue;
+    if (links.every(a => a.matches('a[href]') && /^\/r\/[\w-]+$/.test(a.pathname)
+        && (a.origin === location.origin || a.hostname === '127.0.0.1')
+        && dates.includes(a.textContent) && a.textContent !== date)) {
+      p.hidden = true;
+    }
+  }
+}
+
 function initReader() {
+  const toc = el('date-toc');
+  if (toc && matchMedia('(max-width: 940px)').matches) toc.open = false;
+  const daily = el('report').dataset.daily;
+  if (daily) hideBatchLinks(daily);
   const blocks = all('#report section[id]');
   const state = document.querySelector('main').dataset.state;
   async function send(path, body, method = 'POST') {

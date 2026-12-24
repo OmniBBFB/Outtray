@@ -19,6 +19,9 @@ def verify(tmp):
         XDG_STATE_HOME=str(tmp / "state"), XDG_CONFIG_HOME=str(tmp / "config")
     )
     root = tmp / "outputs"
+    cfg = tmp / "config/outtray"
+    cfg.mkdir(parents=True)
+    shutil.copyfile("install/handlers.toml", cfg / "handlers.toml")
     folder = storage.create(root, "first", "sample")
     report = folder / "article.html"
     shutil.copyfile("examples/guide.html", report)
@@ -100,12 +103,33 @@ def verify(tmp):
         page.click("#expand")
         expect(page.locator("#block-Q02 details[open]")).to_be_visible()
         assert page.evaluate("document.body.scrollWidth<=innerWidth")
+        daily = root / "mebrew/daily"
+        daily.mkdir(parents=True)
+        (new / "old-day.html").write_text("""<title>周一</title>
+        <meta name="outtray:report" content="1"><meta name="outtray:id" content="first">
+        <article><section id="overview"><h2>概览</h2><p><a href="/r/a">12/19</a>
+        <a href="http://127.0.0.1:8766/r/b">12/20</a> 12/21</p>
+        <p><a href="/r/study">练习材料</a></p></section></article>""")
+        (daily / "2026-12-21.ref").write_text("first")
+        page.goto(base + "/r/first")
+        expect(page.get_by_text("12/20", exact=True)).to_be_hidden()
+        expect(page.get_by_text("练习材料")).to_be_visible()
+        expect(page.locator("a[rel=next]")).to_have_count(0)
+        (daily / "2026-12-22.html").write_text("""<title>周二</title>
+        <meta name="outtray:report" content="1"><meta name="outtray:id" content="second">
+        <article><section id="overview">新的一天</section></article>""")
+        page.reload()
+        page.locator("a[rel=next]").first.click()
+        expect(page).to_have_url(base + "/r/second")
+        page.locator("a[rel=prev]").last.click()
+        expect(page).to_have_url(base + "/r/first")
+        assert page.evaluate("document.body.scrollWidth<=innerWidth")
         assert not errors, errors
         browser.close()
         server.should_exit = True
         thread.join(3)
         print(
-            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review and narrow layout"
+            "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation and narrow layout"
         )
 
 
