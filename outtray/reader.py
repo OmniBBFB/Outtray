@@ -9,6 +9,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 
 import nh3
 from bs4 import BeautifulSoup
@@ -21,6 +22,8 @@ from pydantic import BaseModel, Field
 from .lan import LanAccess
 
 UI = Path(__file__).with_name("reader_ui")
+IDENTIFIER = r"[A-Za-z0-9_-]{1,100}"
+READER_LINK = re.compile(rf"/r/{IDENTIFIER}(?:#block-{IDENTIFIER})?")
 TAGS = {
     "section",
     "h1",
@@ -86,7 +89,7 @@ def parse(path: Path):
     ):
         return
     key = ident.get("content", "")
-    if key == "REPLACE_WITH_UUID" or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key):
+    if key == "REPLACE_WITH_UUID" or not re.fullmatch(IDENTIFIER, key):
         return
     sections = soup.article.find_all("section")
     ids = [s.get("id", "") for s in sections]
@@ -110,15 +113,37 @@ def report_id(path: Path) -> str | None:
 
 def safe_article(article):
     for link in article.select("a[href]"):
-        if not link["href"].startswith(("https://", "http://")):
+        href = link["href"]
+        if not (
+            href.startswith(("https://", "http://")) or READER_LINK.fullmatch(href)
+        ):
             del link["href"]
+    intro = article.find("section")
+    deck = intro.get("data-study", "")
+    study = re.fullmatch(IDENTIFIER, deck)
     # Prefix IDs to keep author-defined anchors separate from application controls.
     for section in article.select("section"):
-        section["id"] = "block-" + section["id"]
+        key = section["id"]
+        priority = section.get("data-priority")
+        topic = section.get("data-topic", "").strip()
+        section.attrs = {"id": "block-" + key}
+        if study and section is intro:
+            section["data-study"] = deck
+        elif (
+            study
+            and re.fullmatch(IDENTIFIER, key)
+            and priority in {"P0", "P1", "P2"}
+            and topic
+        ):
+            section["data-priority"] = priority
+            section["data-topic"] = topic
     return nh3.clean(
         article.decode_contents(),
         tags=TAGS,
-        attributes={"section": {"id"}, "a": {"href"}},
+        attributes={
+            "section": {"id", "data-study", "data-priority", "data-topic"},
+            "a": {"href"},
+        },
         url_schemes={"http", "https"},
     )
 
@@ -162,6 +187,9 @@ def create_app(
         CREATE TABLE IF NOT EXISTS notes(
           id INTEGER PRIMARY KEY, report TEXT, rev TEXT, block TEXT, start INTEGER,
           quote TEXT, body TEXT);
+        CREATE TABLE IF NOT EXISTS ratings(
+          report TEXT, rev TEXT, question TEXT, rating TEXT NOT NULL,
+          PRIMARY KEY(report,rev,question));
         """)
 
     @app.middleware("http")
@@ -288,6 +316,54 @@ def create_app(
             "SELECT 1 FROM revisions WHERE report=? AND rev=?", (key, rev)
         ).fetchone():
             raise HTTPException(404)
+
+    def questions(db, key, rev):
+        row = db.execute(
+            "SELECT html FROM revisions WHERE report=? AND rev=?", (key, rev)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404)
+        article = BeautifulSoup(row["html"], "html.parser")
+        if not article.select_one("section[data-study]"):
+            raise HTTPException(422, "该版本不是题库")
+        return {
+            section["id"].removeprefix("block-")
+            for section in article.select("section[id][data-priority][data-topic]")
+        }
+
+    def ratings(db, key, rev):
+        return dict(
+            db.execute(
+                "SELECT question,rating FROM ratings WHERE report=? AND rev=?",
+                (key, rev),
+            )
+        )
+
+    @app.get("/state/{key}/{rev}/ratings")
+    def read_ratings(key: str, rev: str):
+        with database() as db:
+            questions(db, key, rev)
+            return ratings(db, key, rev)
+
+    @app.post("/state/{key}/{rev}/ratings")
+    def save_ratings(
+        key: str, rev: str, patch: dict[str, Literal["yes", "partial", "no", ""]]
+    ):
+        with database() as db:
+            if patch.keys() - questions(db, key, rev):
+                raise HTTPException(422, "题目不属于该版本")
+            for question, rating in patch.items():
+                if rating:
+                    db.execute(
+                        "INSERT OR REPLACE INTO ratings(report,rev,question,rating) VALUES(?,?,?,?)",
+                        (key, rev, question, rating),
+                    )
+                else:
+                    db.execute(
+                        "DELETE FROM ratings WHERE report=? AND rev=? AND question=?",
+                        (key, rev, question),
+                    )
+            return ratings(db, key, rev)
 
     @app.post("/state/{key}/{rev}/notes")
     def add(key: str, rev: str, note: Note):

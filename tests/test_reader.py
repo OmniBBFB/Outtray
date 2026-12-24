@@ -1,6 +1,7 @@
 import hashlib
 
 import pytest
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from outtray.reader import create_app, report_id
@@ -16,6 +17,23 @@ HEADERS = {"Origin": BASE, "X-Outtray": "reader"}
 REV = hashlib.sha256(HTML.encode()).hexdigest()
 STATE = f"/state/sample_42/{REV}"
 READ = "/r/sample_42"
+STUDY = HTML.replace(
+    '<section id="first">',
+    """<section id="intro" data-study="csc-agent-interview">
+    <a href="/r/sample_42">题库</a><a href="/r/a-b#block-Q01">原文</a>
+    <a href="//bad.invalid">外站</a><a href="foo">相对路径</a>
+    <a href="/r/../ui">上级</a><a href="/r/a?q=1">参数</a>
+    <a href="/r/a#editor">控件</a><a href="/r/a%2Fb">转义</a></section>
+    <section id="Q01" data-priority="P0" data-topic="工具 &amp; 安全" onclick="bad()"></section>
+    <section id="Q02" data-priority="P1" data-topic="规划"></section>
+    <section id="bad" data-priority="P3" data-topic="其他"></section>
+    <section id="empty" data-priority="P0" data-topic=" "></section>
+    <section id="Q03" data-priority="P2" data-topic="评测">""",
+)
+
+
+def ratings_path(html):
+    return f"/state/sample_42/{hashlib.sha256(html.encode()).hexdigest()}/ratings"
 
 
 @pytest.fixture
@@ -85,3 +103,70 @@ def test_invalid_collisions_and_opt_in(reader):
     p.rename(p.parent.parent / "move.html")
     p.symlink_to(p.parent.parent / "move.html")
     assert c.get(READ).status_code == 404
+
+
+def test_study_metadata_and_reader_links(reader):
+    p, c = reader
+    p.write_text(STUDY)
+    article = BeautifulSoup(c.get(READ).text, "html.parser").article
+    assert article.select_one("#block-intro")["data-study"] == "csc-agent-interview"
+    question = article.select_one("#block-Q01")
+    assert question["data-priority"] == "P0"
+    assert question["data-topic"] == "工具 & 安全"
+    assert not article.select("script, [onclick]")
+    assert [a["href"] for a in article.select("a[href]")] == [
+        "/r/sample_42",
+        "/r/a-b#block-Q01",
+    ]
+
+
+def test_ratings_shared_patches_and_revisions(reader, tmp_path):
+    p, c = reader
+    p.write_text(STUDY)
+    c.get(READ).raise_for_status()
+    path = ratings_path(STUDY)
+    assert c.get(path).json() == {}
+    first = {"Q01": "yes", "Q02": "partial"}
+    assert c.post(path, headers=HEADERS, json=first).json() == first
+    other = TestClient(create_app(tmp_path, tmp_path / "db", [p.parent]), base_url=BASE)
+    assert other.get(path).json() == first
+    patch = {"Q01": "", "Q03": "no"}
+    expected = {"Q02": "partial", "Q03": "no"}
+    assert other.post(path, headers=HEADERS, json=patch).json() == expected
+    assert c.get(path).json() == expected
+    revised = STUDY.replace("Q02", "Q04")
+    p.write_text(revised)
+    new_path = ratings_path(revised)
+    assert c.get(new_path).status_code == 404
+    assert c.post(new_path, headers=HEADERS, json=first).status_code == 404
+    c.get(READ).raise_for_status()
+    assert c.get(new_path).json() == {}
+    assert c.post(new_path, headers=HEADERS, json=first).status_code == 422
+    assert c.get(new_path).json() == {}
+    change = {"Q03": "yes"}
+    assert c.post(new_path, headers=HEADERS, json=change).json() == change
+    assert c.get(path).json() == expected
+
+
+def test_ratings_reject_invalid_patches_atomically(reader):
+    p, c = reader
+    p.write_text(STUDY)
+    c.get(READ).raise_for_status()
+    path = ratings_path(STUDY)
+    assert c.post(path, json={"Q01": "yes"}).status_code == 403
+    for invalid in [
+        {"intro": "yes"},
+        {"bad": "no"},
+        {"empty": "yes"},
+        {"block-Q01": ""},
+        {"Q02": "maybe"},
+        {"Q02": None},
+    ]:
+        patch = {"Q01": "yes", **invalid}
+        assert c.post(path, headers=HEADERS, json=patch).status_code == 422
+    assert c.get(path).json() == {}
+    plain = STUDY.replace('data-study="csc-agent-interview"', "")
+    p.write_text(plain)
+    c.get(READ).raise_for_status()
+    response = c.post(ratings_path(plain), headers=HEADERS, json={"Q01": "yes"})
+    assert response.status_code == 422

@@ -68,6 +68,9 @@ def test_gated_reader_and_logout(client):
         assert response.headers["Cache-Control"] == "no-store"
     assert client.get("/ui/reader.js").status_code == 401
     assert client.post(POSITION, headers=HEADERS).status_code == 401
+    ratings = f"/state/rain/{REV}/ratings"
+    assert client.get(ratings).status_code == 401
+    assert client.post(ratings, headers=HEADERS, json={}).status_code == 401
     assert client.post("/login", content=PASSWORD).status_code == 403
     assert (
         client.post("/login", headers={"Origin": BASE}, content=PASSWORD).status_code
