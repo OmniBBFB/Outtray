@@ -51,6 +51,8 @@ bundle=$(outtray create general guide) &&
 
 Reader 只收录符合[内容契约](docs/reader.md)的 HTML。普通网页、交互原型、PDF 和 SVG 在浏览器里打开。修订前后各打开一次报告，Reader 会保存看到的不同版本，旧批注留在对应版本中。
 
+[自测题库](docs/reader.md#自测题库)也能放进书架。按优先级和掌握情况筛选、随机抽题、展开答案，均使用 Reader 的 8766 端口。已登录的设备共用同一版题库的标记。
+
 </details>
 
 <details>
