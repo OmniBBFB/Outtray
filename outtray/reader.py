@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import secrets
 import sqlite3
 from collections import defaultdict
 from contextlib import contextmanager
@@ -11,11 +12,13 @@ from threading import Lock
 
 import nh3
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
+
+from .lan import LanAccess
 
 UI = Path(__file__).with_name("reader_ui")
 TAGS = {
@@ -131,12 +134,13 @@ class Position(BaseModel):
     fraction: float = Field(ge=0, le=1)
 
 
-def create_app(root: Path, data: Path, roots: list[Path]) -> FastAPI:
+def create_app(
+    root: Path, data: Path, roots: list[Path], *, lan: LanAccess | None = None
+) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/ui", StaticFiles(directory=UI))
-    template = Environment(loader=FileSystemLoader(UI), autoescape=True).get_template(
-        "reader.html"
-    )
+    templates = Environment(loader=FileSystemLoader(UI), autoescape=True)
+    template = templates.get_template("reader.html")
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
     scan_lock = Lock()
 
@@ -163,17 +167,39 @@ def create_app(root: Path, data: Path, roots: list[Path]) -> FastAPI:
     @app.middleware("http")
     async def guard(req: Request, call_next):
         host = req.headers.get("host", "")
-        if not re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", host):
-            return HTMLResponse("Invalid host", 403)
-        if req.method not in {"GET", "HEAD"} and (
-            req.headers.get("origin") != f"http://{host}"
-            or req.headers.get("x-outtray") != "reader"
+        origin = f"https://{lan.host}" if lan else f"http://{host}"
+        policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        path = req.scope["path"]
+        permitted = (
+            lan.permits(req)
+            if lan
+            else re.fullmatch(r"(localhost|127\.0\.0\.1)(:\d+)?", host)
+        )
+        if not permitted:
+            response = HTMLResponse("Invalid host", 403)
+        elif req.method not in {"GET", "HEAD"} and (
+            req.headers.getlist("origin") != [origin]
+            or req.headers.getlist("x-outtray") != ["reader"]
         ):
-            return HTMLResponse("Invalid origin", 403)
-        response = await call_next(req)
+            response = HTMLResponse("Invalid origin", 403)
+        elif lan and req.method == "POST" and path == "/login":
+            response = await lan.login(req)
+        elif lan and not lan.authenticated(req):
+            if req.method == "GET" and (path == "/" or path.startswith("/r/")):
+                nonce = secrets.token_urlsafe()
+                policy += f"; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'"
+                response = HTMLResponse(
+                    templates.get_template("login.html").render(nonce=nonce), 401
+                )
+            else:
+                response = Response(status_code=401)
+        elif lan and req.method == "POST" and path == "/logout":
+            response = lan.logout(req)
+        else:
+            response = await call_next(req)
         response.headers.update(
             {
-                "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+                "Content-Security-Policy": policy,
                 "Referrer-Policy": "no-referrer",
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
@@ -211,7 +237,7 @@ def create_app(root: Path, data: Path, roots: list[Path]) -> FastAPI:
                 is None
             ):
                 db.execute(
-                    "INSERT INTO revisions(report,rev,title,html) VALUES(?,?,?,?)",
+                    "INSERT OR IGNORE INTO revisions(report,rev,title,html) VALUES(?,?,?,?)",
                     (key, rev, title, safe_article(article)),
                 )
             current[key] = rev
@@ -228,7 +254,9 @@ def create_app(root: Path, data: Path, roots: list[Path]) -> FastAPI:
                 )
                 if current.get(row["report"]) == row["rev"]
             ]
-            return template.render(items=items, conflicts=conflicts)
+            return template.render(
+                items=items, conflicts=conflicts, lan=lan is not None
+            )
 
     @app.get("/r/{key}", response_class=HTMLResponse)
     def read(key: str, v: str | None = None):

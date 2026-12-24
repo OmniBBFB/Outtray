@@ -23,14 +23,17 @@ def link(root: Path, path: Path) -> str:
     return opener.make_url(root, path)
 
 
+def reader_roots(root: Path) -> list[Path]:
+    return [root / h["root"] for h in storage.handlers(root) if h["reader"]]
+
+
 def application(root: Path, data: Path):
     from fastapi import HTTPException, Request
     from fastapi.responses import RedirectResponse, Response
 
     from .reader import create_app
 
-    roots = [root / h["root"] for h in storage.handlers(root) if h["reader"]]
-    app = create_app(root, data, roots)
+    app = create_app(root, data, reader_roots(root))
 
     @app.get("/open/{identifier}/{relative:path}")
     def preview(request: Request):
@@ -65,6 +68,8 @@ def main():
         "check": "path",
         "handlers": "",
         "serve": "",
+        "setup-lan": "address",
+        "serve-lan": "",
     }.items():
         sub = commands.add_parser(name)
         for field in fields.split():
@@ -78,16 +83,41 @@ def main():
     a = parser.parse_args()
     root = a.root.resolve()
     match a.command:
-        case "serve":
+        case "setup-lan":
+            from .lan_config import setup
+
+            setup(a.address)
+            return
+        case "serve" | "serve-lan":
             import uvicorn
 
             data = (
                 Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
                 / "outtray"
             )
-            uvicorn.run(
-                application(root, data), host="127.0.0.1", port=8766, access_log=False
-            )
+            if a.command == "serve-lan":
+                from .lan import LanAccess
+                from .lan_config import PORT, load
+                from .reader import create_app
+
+                config = load()
+                lan = LanAccess(f"{config.address}:{PORT}", config.verify)
+                uvicorn.run(
+                    create_app(root, data, reader_roots(root), lan=lan),
+                    host=config.address,
+                    port=PORT,
+                    ssl_certfile=config.cert,
+                    ssl_keyfile=config.key,
+                    proxy_headers=False,
+                    access_log=False,
+                )
+            else:
+                uvicorn.run(
+                    application(root, data),
+                    host="127.0.0.1",
+                    port=8766,
+                    access_log=False,
+                )
             return
         case "create":
             value = storage.create(root, a.workspace, a.slug)

@@ -147,6 +147,7 @@ description: 兼容旧会话中的 output-management 调用，按照 Outtray 新
         check=True,
     )
     subprocess.run([*system, "restart", "outtray.service"], check=True)
+    subprocess.run([*system, "try-restart", "outtray-lan.service"], check=True)
 
 
 if __name__ == "__main__":

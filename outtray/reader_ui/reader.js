@@ -2,6 +2,13 @@ const el = id => document.getElementById(id);
 const all = query => [...document.querySelectorAll(query)];
 
 if (el('search')) {
+  if (el('logout')) el('logout').onclick = async () => {
+    try {
+      const response = await fetch('/logout', {method: 'POST', headers: {'X-Outtray': 'reader'}});
+      if (response.ok || response.status === 401) return location.reload();
+    } catch {}
+    alert('退出失败，请检查连接后重试');
+  };
   el('search').oninput = event => {
     for (const a of all('.card')) a.hidden = !a.textContent.toLowerCase().includes(event.target.value.toLowerCase());
   };

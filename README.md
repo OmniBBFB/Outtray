@@ -54,6 +54,26 @@ Reader 只收录符合[内容契约](docs/reader.md)的 HTML。普通网页、�
 </details>
 
 <details>
+<summary>在手机或另一台电脑上阅读报告</summary>
+
+默认只在本机提供服务。要从可信局域网访问书架，先安装 OpenSSL，再将示例地址换成这台电脑的内网 IPv4 地址。
+
+```sh
+outtray setup-lan 192.168.1.20
+systemctl --user enable --now outtray-lan.service
+```
+
+按提示设置独立密码。在另一台设备打开命令输出的 HTTPS 地址。首次访问会看到自签名证书提示，核对浏览器中的 SHA-256 指纹与命令输出一致后再输入密码。
+
+设备共用报告、版本、批注和进度。局域网入口只接受来自私有 IPv4 地址的连接，不提供 `/open` 或普通文件预览。本机的 `http://127.0.0.1:8766/` 仍可免密访问。
+
+- 改密、更换地址或续期时，重新运行 `outtray setup-lan <内网地址>`，再执行 `systemctl --user restart outtray-lan.service`。重启后需要重新登录。证书有效期一年，地址变化或剩余不足 30 天时重新签发。
+- 配置、密码校验值和证书私钥保存在 `~/.config/outtray/lan/`。请勿分享该目录。要复核指纹，运行 `openssl x509 -in ~/.config/outtray/lan/cert.pem -noout -sha256 -fingerprint`。
+- 停用局域网访问可运行 `systemctl --user disable --now outtray-lan.service`。
+
+</details>
+
+<details>
 <summary>安装细节、升级与停用</summary>
 
 - 仓库请放在不含空格的固定路径。升级或移动仓库后重新运行安装器。安装器保留已有的 `handlers.toml`，将被替换的配置备份至 `~/.local/state/outtray/install/<时间>/`，不会移动旧产物。
