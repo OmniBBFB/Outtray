@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ doc.title ~ ' · ' if doc else '' }}Outtray Reader</title>
 <link rel="stylesheet" href="/ui/reader.css">
+{% set study = doc and 'data-study=' in doc.html %}
+{% if study %}
+<link rel="stylesheet" href="/ui/study.css">
+<script src="/ui/study.js" defer></script>
+{% endif %}
 <script src="/ui/reader.js" defer></script>
 <header>
 <a href="/" class="brand">◩　Outtray <em>Reader</em></a>
@@ -37,7 +42,11 @@
 </main>
 {% else %}
 <main class="reading" data-state="/state/{{ doc.report }}/{{ doc.rev }}">
-<nav><small>目录</small><div id="toc"></div></nav>
+<nav>
+<small>目录</small>
+{% if study %}<button id="toggle-toc" aria-expanded="false" aria-controls="toc">题目目录</button>{% endif %}
+<div id="toc"></div>
+</nav>
 <article id="report">
 <small>{{ doc.created }}　/　{{ '当前版本' if doc.rev == current else '历史版本' }}</small>
 <h1>{{ doc.title }}</h1>
@@ -51,6 +60,7 @@
 {% endfor %}</div>
 </aside>
 </main>
+{% if study %}{% include 'study.html' %}{% endif %}
 <dialog id="editor">
 <strong>添加批注</strong>
 <blockquote id="quote"></blockquote>

@@ -28,11 +28,17 @@ function initReader() {
     if (!response.ok) throw Error(response.status);
     return response.json();
   }
+  const intro = document.querySelector('#report > section#block-intro[data-study]');
+  const reveal = intro && window.initStudy?.(intro, send, state);
   el('revision').onchange = e => location.search = '?v=' + e.target.value;
   blocks.forEach((block,i) => {
     const a = document.createElement('a');
     a.href = '#' + encodeURIComponent(block.id);
     a.textContent = block.querySelector('h1,h2,h3,h4')?.textContent || '章节 ' + (i+1);
+    if (reveal) {
+      if (block.dataset.topic) a.textContent = block.id.slice(6) + ' · ' + a.textContent;
+      a.onclick = () => reveal(block);
+    }
     el('toc').append(a);
   });
 
@@ -75,6 +81,9 @@ function initReader() {
       }
       quote.onclick = () => {
         const r = ranges.get(note);
+        reveal?.(block);
+        const answer = r?.startContainer.parentElement.closest('details');
+        if (answer) answer.open = true;
         if (r) scrollBy(0, r.getBoundingClientRect().top - innerHeight / 3);
         else block.scrollIntoView();
       };
@@ -139,7 +148,13 @@ function initReader() {
     if (e.key === 'g') { if (Date.now()-lastG<600) scrollTo(0,0); lastG=Date.now(); }
     if (e.key === 'a') add();
     if (e.key === '?') el('guide').showModal();
-    if (e.key === ']') blocks.find(b => b.getBoundingClientRect().top > 100)?.scrollIntoView();
-    if (e.key === '[') blocks.findLast(b => b.getBoundingClientRect().top < 90)?.scrollIntoView();
+    if (e.key === ']' || e.key === '[') {
+      const visible = blocks.filter(b => !b.hidden);
+      const top = parseFloat(getComputedStyle(visible[0]).scrollMarginTop);
+      const next = e.key === ']'
+        ? visible.find(b => b.getBoundingClientRect().top > top + 5)
+        : visible.findLast(b => b.getBoundingClientRect().top < top - 5);
+      next?.scrollIntoView();
+    }
   };
 }

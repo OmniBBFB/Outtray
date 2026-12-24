@@ -1,0 +1,48 @@
+<template id="study-tools">
+<div class="study-progress">
+  <span id="status" role="status"></span>
+  <div class="numbers">
+    {% for state, text in [('yes','会答'), ('partial','部分会'), ('no','待补'), ('unrated','未自测')] %}
+    <button data-filter="{{ state }}" title="查看全库中标记为{{ text }}的题">{{ text }} <strong id="n-{{ state }}">0</strong></button>
+    {% endfor %}
+  </div>
+</div>
+<div class="study-track" aria-hidden="true"><span id="bar-yes"></span><span id="bar-partial"></span><span id="bar-no"></span></div>
+<div id="study-toolbar">
+  <div class="filters">
+    <input type="search" id="study-search" placeholder="搜索题号或关键词" aria-label="搜索题号或关键词" autocomplete="off">
+    <select id="priority" aria-label="优先级">
+      <option value="">全部优先级</option><option value="P0" selected>P0 · 优先练</option>
+      <option value="P1">P1 · 进阶</option><option value="P2">P2 · 扩展</option>
+    </select>
+    <select id="section" aria-label="主题"><option value="">全部主题</option></select>
+    <select id="rating" aria-label="自测状态">
+      <option value="">全部自测状态</option><option value="unrated">未自测</option>
+      <option value="no">待补</option><option value="partial">部分会</option>
+      <option value="yes">会答</option><option value="review">待补和部分会</option>
+    </select>
+  </div>
+  <div class="actions">
+    <button id="random">随机一题</button>
+    <button id="expand">展开当前要点</button>
+    <button data-filter="review" title="查看全库中标记为待补和部分会的题">复习薄弱题</button>
+    <button id="clear" title="清除筛选，保留自测进度">显示全部</button>
+  </div>
+</div>
+<div id="notice" role="alert" hidden><span></span> <button id="retry">重新同步</button></div>
+<div id="empty" hidden>没有匹配的问题。请调整筛选条件，或点击“显示全部”。</div>
+</template>
+<template id="study-rating">
+  <select class="rating" autocomplete="off" disabled>
+    <option value="">未自测</option><option value="yes">会答</option>
+    <option value="partial">部分会</option><option value="no">待补</option>
+  </select>
+</template>
+<template id="study-backup">
+  <div class="study-backup">
+    <p>自测进度自动保存到本版报告。复习薄弱题会列出全库的“部分会”和“待补”。</p>
+    <button id="export" disabled>导出进度</button>
+    <label class="upload">导入进度<input id="import" type="file" accept="application/json,.json" aria-label="导入进度" disabled></label>
+    <button id="reset" disabled>清除自测进度</button>
+  </div>
+</template>
