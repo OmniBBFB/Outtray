@@ -22,10 +22,84 @@ if (el('search')) {
     const query = event.target.value.trim().toLowerCase();
     for (const a of all('.card')) a.hidden = !a.textContent.toLowerCase().includes(query);
     el('no-matches').hidden = !query || !!document.querySelector('.card:not([hidden])');
+    const empty = el('empty-shelf');
+    if (empty) empty.hidden = !!query || !!document.querySelector('.card');
   };
-  document.onkeydown = e => { if (e.key === '/' && e.target !== el('search')) { e.preventDefault(); el('search').focus(); } };
+  document.onkeydown = e => { if (e.key === '/' && e.target !== el('search') && !document.querySelector('dialog[open]')) { e.preventDefault(); el('search').focus(); } };
 } else if (el('report')) {
   initReader();
+}
+
+if (el('delete-bundle')) initDeletion();
+
+function initDeletion() {
+  const dialog = el('delete-bundle');
+  const cancel = el('bundle-cancel');
+  const confirm = el('bundle-confirm');
+  const error = el('bundle-error');
+  let pending;
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
+  for (const button of all('button[data-bundle]')) {
+    button.onclick = async () => {
+      const url = button.dataset.bundle;
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      confirm.disabled = true;
+      confirm.onclick = null;
+      error.textContent = '';
+      el('bundle-folder').textContent = '正在核对文件夹…';
+      el('bundle-impact').textContent = '';
+      el('bundle-reports').replaceChildren();
+      dialog.showModal();
+      try {
+        const response = await fetch(url, {signal: request.signal});
+        const preview = await response.json();
+        if (request !== pending || !dialog.open) return;
+        if (!response.ok) throw Error(preview.detail);
+        el('bundle-folder').textContent = preview.folder;
+        el('bundle-impact').textContent = `书架会移除这 ${preview.reports.length} 份报告。整个文件夹连同附件和其他文件都会移入工作机的回收站。`;
+        for (const report of preview.reports) {
+          const row = document.createElement('li');
+          row.textContent = report.title;
+          el('bundle-reports').append(row);
+        }
+        confirm.onclick = () => remove(url, preview);
+        confirm.disabled = false;
+      } catch (e) {
+        if (request !== pending) return;
+        el('bundle-folder').textContent = '';
+        error.textContent = e.message || '无法核对文件夹，请刷新后重试。';
+      }
+    };
+  }
+
+  async function remove(url, {fingerprint, reports}) {
+    cancel.disabled = confirm.disabled = true;
+    try {
+      const response = await fetch(url, {
+        method: 'DELETE', headers: {'Content-Type': 'application/json', 'X-Outtray': 'reader'},
+        body: JSON.stringify({fingerprint})
+      });
+      if (!response.ok) throw Error((await response.json()).detail);
+      if (response.status === 200) alert((await response.json()).warning);
+      if (!el('search')) return location.replace('/');
+      const removed = reports.map(report =>
+        document.querySelector(`.card[href="/r/${report.key}"]`)?.closest('.report-row')
+      ).filter(Boolean);
+      for (const row of removed) row.remove();
+      for (const label of all('.shelves a:not([href="/?shelf=calendar"]) small')) {
+        label.textContent = Number(label.textContent) - removed.length;
+      }
+      dialog.close();
+      el('search').dispatchEvent(new Event('input'));
+    } catch (e) {
+      error.textContent = e.message || '无法确认删除结果，请刷新检查。';
+    } finally {
+      cancel.disabled = false;
+    }
+  }
 }
 
 function hideBatchLinks(period) {

@@ -12,6 +12,16 @@
 <script src="/ui/study.js" defer></script>
 {% endif %}
 <script src="/ui/reader.js" defer></script>
+{% macro delete_button(item) %}
+{% if item.report in bundles %}
+<button type="button" data-bundle="/state/{{ item.report }}/{{ item.rev }}/bundle"
+        aria-label="删除《{{ item.title }}》所在文件夹" title="删除所在文件夹">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+</svg>
+</button>
+{% endif %}
+{% endmacro %}
 {% macro dates(period) %}
 <small>{% for date in period.split(' 至 ') %}{{ ' 至 ' if not loop.first }}<time datetime="{{ date }}">{{ date }}</time>{% endfor %}</small>
 {% endmacro %}
@@ -35,6 +45,7 @@
 </select>
 <button id="note-add">＋ 批注</button>
 <button id="help" aria-label="键盘操作">?</button>
+{{ delete_button(doc) }}
 <progress id="progress" value="{{ doc.fraction }}" max="1"></progress>
 {% elif lan %}
 <button id="logout">退出登录</button>
@@ -60,16 +71,19 @@
 {% endfor %}
 {% macro cards(entries) %}
 {% for item in entries %}
+<div class="report-row">
 <a class="card" href="/r/{{ item.report }}">
 {% if item.period %}<small class="period">{{ item.period }}</small>
 {% else %}<small>{{ item.created[:10] }}</small>{% endif %}
 <strong>{{ item.title.removeprefix(item.period ~ ' ') if item.period else item.title }}</strong>
 <small>{{ (item.fraction*100)|round|int }}%　↗</small>
 </a>
+{{ delete_button(item) }}
+</div>
 {% endfor %}
 {% endmacro %}
 {{ cards(items) }}
-{% if not items %}<p>尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。</p>{% endif %}
+<p id="empty-shelf"{% if items %} hidden{% endif %}>尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。</p>
 <p id="no-matches" hidden>没有匹配的报告。可以换个关键词，或到“全部”中搜索。</p>
 {% endif %}
 </main>
@@ -105,5 +119,18 @@
 <button id="cancel">取消</button> <button id="note-save">保存</button>
 </dialog>
 <dialog id="guide">j / k　上下滚动<br>d / u　滚动半屏<br>gg / G　顶部 / 底部<br>[ / ]　上一节 / 下一节<br>a　批注所选文字<br>Esc　关闭<br><button id="close-help">知道了</button></dialog>
+{% endif %}
+{% if bundles and shelf != 'calendar' %}
+<dialog id="delete-bundle" aria-labelledby="bundle-heading">
+<h2 id="bundle-heading">删除整个文件夹？</h2>
+<code id="bundle-folder"></code>
+<ul id="bundle-reports"></ul>
+<p id="bundle-impact" aria-live="polite"></p>
+<p id="bundle-error" role="alert"></p>
+<div class="bundle-actions">
+<button id="bundle-cancel" autofocus>取消</button>
+<button id="bundle-confirm" disabled>移入回收站</button>
+</div>
+</dialog>
 {% endif %}
 </html>

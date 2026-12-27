@@ -6,6 +6,7 @@ import socket
 import tempfile
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
@@ -16,7 +17,8 @@ from outtray.cli import application, link
 
 def verify(tmp):
     os.environ.update(
-        XDG_STATE_HOME=str(tmp / "state"), XDG_CONFIG_HOME=str(tmp / "config")
+        XDG_STATE_HOME=str(tmp / "state"),
+        XDG_CONFIG_HOME=str(tmp / "config"),
     )
     root = tmp / "outputs"
     cfg = tmp / "config/outtray"
@@ -77,6 +79,7 @@ def verify(tmp):
         expect(page.locator("#revision option")).to_have_count(2)
         page.select_option("#revision", index=1)
         expect(page.locator(".note p")).to_have_text("跨版本测试")
+        expect(page.locator("button[data-bundle]")).to_have_count(0)
         page.set_viewport_size({"width": 390, "height": 810})
         assert page.evaluate("document.body.scrollWidth<=innerWidth")
         study = new / "study.html"
@@ -165,6 +168,9 @@ def verify(tmp):
         expect(page.locator("[data-week].selected")).to_have_attribute(
             "data-week", "2026-12-21"
         )
+        if shutil.which("gio"):
+            with patch.dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / "data")):
+                verify_deletion(page, base, root, new)
         assert not errors, errors
         browser.close()
         server.should_exit = True
@@ -172,6 +178,47 @@ def verify(tmp):
         print(
             "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation, shared calendar and narrow layout"
         )
+
+
+def verify_deletion(page, base, root, keep):
+    folder = storage.create(root, "first", "临时问答")
+    for key, title in [("scratch", "临时回答"), ("extra", "补充材料")]:
+        (folder / f"{key}.html").write_text(f"""<title>{title}</title>
+        <meta name="outtray:report" content="1"><meta name="outtray:id" content="{key}">
+        <article><section id="body">示例内容</section></article>""")
+    page.goto(base + "/r/scratch")
+    dialog = page.locator("#delete-bundle")
+    page.locator("header button[data-bundle]").click()
+    expect(dialog).to_contain_text(folder.name)
+    expect(dialog).to_contain_text("补充材料")
+    expect(page.locator("#bundle-cancel")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    assert folder.is_dir()
+
+    page.goto(base + "/?shelf=all")
+    page.fill("#search", "临时回答")
+    delete = page.locator("button[data-bundle]:visible")
+    delete.click()
+    expect(dialog).to_contain_text("临时回答")
+    (folder / "附件.txt").write_text("新增内容")
+    page.click("#bundle-confirm")
+    expect(page.locator("#bundle-error")).not_to_be_empty()
+    assert folder.is_dir()
+    page.click("#bundle-cancel")
+    delete.click()
+    expect(dialog).to_contain_text("补充材料")
+    page.click("#bundle-confirm")
+    expect(dialog).not_to_be_visible()
+    expect(page.locator("#search")).to_have_value("临时回答")
+    expect(page.locator("#no-matches")).to_be_visible()
+    page.fill("#search", "")
+    expect(page.locator('.card[href="/r/extra"]')).to_have_count(0)
+    assert keep.is_dir()
+    assert not folder.exists() and not (root / folder.name).is_symlink()
+    assert page.request.get(base + "/r/scratch").status == 404
+    assert page.request.get(base + "/r/extra").status == 404
+    print("Verified cancellation, stale confirmation and whole-folder deletion")
 
 
 if __name__ == "__main__":

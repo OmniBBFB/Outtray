@@ -7,19 +7,20 @@ import secrets
 import sqlite3
 from collections import defaultdict
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 from typing import Literal
 
 import nh3
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
 
-from . import lan_config, opener, turn_diff
+from . import lan_config, opener, storage, turn_diff
 from .lan import LanAccess
 from .periods import classify, period_for, series_for, shelves
 from .report_calendar import digest_sections, report_calendar
@@ -182,6 +183,42 @@ class Position(BaseModel):
     fraction: float = Field(ge=0, le=1)
 
 
+@dataclass(frozen=True)
+class BundleReport:
+    key: str
+    rev: str
+    title: str
+
+
+@dataclass(frozen=True)
+class BundlePreview:
+    folder: Path
+    reports: tuple[BundleReport, ...]
+    fingerprint: str
+
+
+def removable_bundles(root, found, protected):
+    try:
+        eligible = storage.agent_bundles(root)
+    except (OSError, ValueError):
+        return {}
+    groups = defaultdict(list)
+    for key, entries in found.items():
+        for path, (rev, title, _) in entries.items():
+            folder = root.joinpath(*path.relative_to(root).parts[:3])
+            if key in protected or len(entries) != 1:
+                eligible.pop(folder, None)
+            else:
+                groups[folder].append(BundleReport(key, rev, title))
+    bundles = {}
+    for folder, reports in groups.items():
+        if folder in eligible:
+            members = tuple(sorted(reports, key=lambda report: report.key))
+            for report in reports:
+                bundles[report.key] = folder, eligible[folder], members
+    return bundles
+
+
 def create_app(
     root: Path, data: Path, roots: list[Path], *, lan: LanAccess | None = None
 ) -> FastAPI:
@@ -290,6 +327,7 @@ def create_app(
     def discover(db):
         found = defaultdict(dict)
         candidates = []
+        protected = set()
         mebrew = root / "mebrew"
         for folder in dict.fromkeys(roots):
             if folder.resolve() != folder.absolute() or not folder.is_relative_to(root):
@@ -309,8 +347,10 @@ def create_app(
                         period = period_for(path)
                     try:
                         if path.suffix == ".ref":
-                            if period and (key := reference_id(path)):
-                                candidates.append((period, key))
+                            if folder == mebrew and (key := reference_id(path)):
+                                protected.add(key)
+                                if period:
+                                    candidates.append((period, key))
                             continue
                         parsed = parse(path)
                     except (OSError, UnicodeError):
@@ -337,7 +377,53 @@ def create_app(
                 )
             current[key] = rev
         conflicts = {k: list(v) for k, v in found.items() if len(v) > 1}
-        return current, conflicts, classify(candidates, current)
+        bundles = {} if lan else removable_bundles(root, found, protected)
+        return current, conflicts, classify(candidates, current), bundles
+
+    if lan is None:
+
+        def bundle_preview(key: str, rev: str):
+            with database() as db:
+                current, _, _, bundles = discover(db)
+            if current.get(key) != rev or key not in bundles:
+                raise HTTPException(409, "报告已变化或文件夹受保护，请刷新后检查。")
+            folder, identity, reports = bundles[key]
+            try:
+                fingerprint = storage.bundle_fingerprint(
+                    folder, identity, tuple((r.key, r.rev) for r in reports)
+                )
+            except (OSError, ValueError):
+                raise HTTPException(409, "无法核对文件夹，请刷新后检查。") from None
+            return BundlePreview(folder.relative_to(root), reports, fingerprint)
+
+        @app.get("/state/{key}/{rev}/bundle")
+        def preview_bundle(key: str, rev: str):
+            with scan_lock:
+                return bundle_preview(key, rev)
+
+        @app.delete("/state/{key}/{rev}/bundle", status_code=204)
+        def remove_bundle(
+            key: str,
+            rev: str,
+            fingerprint: str = Body(embed=True, pattern="^[0-9a-f]{64}$"),
+        ):
+            def resolve():
+                preview = bundle_preview(key, rev)
+                if fingerprint != preview.fingerprint:
+                    raise HTTPException(409, "文件夹内容已变化，请重新确认。")
+                return root / preview.folder
+
+            try:
+                with scan_lock:
+                    storage.trash(root, resolve)
+            except storage.ShortcutCleanupError:
+                return JSONResponse(
+                    {"warning": "文件夹已移入回收站，但当日快捷入口可能未清理。"}
+                )
+            except (OSError, ValueError):
+                raise HTTPException(
+                    503, "移入回收站失败，请刷新并检查工作机。"
+                ) from None
 
     @app.get("/", response_class=HTMLResponse)
     def shelf(
@@ -349,7 +435,7 @@ def create_app(
         month: str = "",
     ):
         with scan_lock, database() as db:
-            current, conflicts, periods = discover(db)
+            current, conflicts, periods, bundles = discover(db)
             items = [
                 dict(row)
                 for row in db.execute(
@@ -377,13 +463,14 @@ def create_app(
                 shelf=shelf,
                 conflicts=conflicts,
                 lan=lan is not None,
+                bundles=bundles,
                 **shelves(items, periods, shelf),
             )
 
     @app.get("/r/{key}", response_class=HTMLResponse)
     def read(key: str, v: str | None = None):
         with scan_lock, database() as db:
-            current, conflicts, periods = discover(db)
+            current, conflicts, periods, bundles = discover(db)
             if key in conflicts:
                 raise HTTPException(409, "报告 ID 冲突，请在书架查看重复路径")
             if key not in current:
@@ -412,6 +499,7 @@ def create_app(
                 versions=versions,
                 notes=notes,
                 current=current[key],
+                bundles=bundles if rev == current[key] and key in bundles else {},
                 series=series,
             )
 

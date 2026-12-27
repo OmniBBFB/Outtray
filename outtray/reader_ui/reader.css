@@ -14,6 +14,20 @@ progress::-webkit-progress-value,#note-save{background:var(--accent);color:white
 :root:has(.shelf){scrollbar-gutter:stable}
 .shelf{max-width:1280px;padding:32px 24px 70px;margin:auto}
 .card:not([hidden]){display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:24px;text-decoration:none;border-top:1px solid var(--line);padding:24px 4px;color:inherit}
+.report-row:has(.card:not([hidden])){display:flex;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.report-row .card:not([hidden]){flex:1;min-width:0;border:0}
+.card[hidden]+[data-bundle]{display:none}
+[data-bundle]{display:grid;place-items:center;flex:none;color:var(--dim);background:none;border-color:transparent;padding:9px}
+[data-bundle]:hover,[data-bundle]:focus-visible{color:#982f26;background:#f9ebe5}
+#delete-bundle{line-height:1.65}
+#bundle-heading{font-size:20px;margin:0 0 16px}
+#bundle-folder{display:block;padding:10px 12px}
+#bundle-reports{max-height:25vh;overflow:auto;padding-left:22px}
+#bundle-error{color:#982f26}
+.bundle-actions{display:flex;justify-content:flex-end;gap:10px}
+#bundle-confirm{color:white;background:#a0362b;border-color:transparent}
+#bundle-confirm:disabled{opacity:.5;cursor:default}
+@media(max-width:420px){header:has([data-bundle]){padding:0 2vw}header:has([data-bundle]) button{padding:7px}#note-add{white-space:nowrap}}
 small{font:12px/1.6 ui-monospace,monospace;letter-spacing:.06em;color:var(--dim)}
 h1,h2,h3{line-height:1.42;letter-spacing:-.025em}
 h1{margin:12px 0 32px;font-size:clamp(28px,3vw,40px)}
