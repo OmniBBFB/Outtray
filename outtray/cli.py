@@ -5,10 +5,22 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 from . import opener, storage
 from .opener import BASE
+
+PORTABLE_BASE = "http://127.0.0.1:28766"
+
+
+def diff_link(thread_id: str | None) -> str:
+    if thread_id is None:
+        return BASE + "/diff"
+    try:
+        return f"{BASE}/diff/{uuid.UUID(thread_id)}"
+    except ValueError:
+        raise ValueError("需要完整的 Codex 会话 ID") from None
 
 
 def link(root: Path, path: Path) -> str:
@@ -55,9 +67,15 @@ def application(root: Path, data: Path):
             if opener.kind(path) != "browser":
                 return Response(status_code=204)
             destination = link(root, path)
+            portable = request.headers.get("host") == "127.0.0.1:28766"
             if destination.startswith(BASE + "/r/"):
+                if portable:
+                    destination = PORTABLE_BASE + destination.removeprefix(BASE)
                 return RedirectResponse(destination)
-            return RedirectResponse(opener.browser_url(root, path))
+            url = opener.browser_url(root, path)
+            if portable:
+                url = url.replace("127.0.0.1:8767/", "127.0.0.1:28767/", 1)
+            return RedirectResponse(url)
         except (OSError, ValueError):
             raise HTTPException(404, "找不到该产物，或链接不符合收纳协议") from None
 
@@ -74,7 +92,6 @@ def main():
         "locate": "identifier",
         "touch": "path",
         "clean": "",
-        "link": "path",
         "check": "path",
         "handlers": "",
         "serve": "",
@@ -84,6 +101,12 @@ def main():
         sub = commands.add_parser(name)
         for field in fields.split():
             sub.add_argument(field, type=Path if field == "path" else str)
+    links = commands.add_parser("link")
+    links.add_argument("path", nargs="?", help="文件路径，使用 --diff 时可指定会话 ID")
+    links.add_argument("--diff", action="store_true", help="本机 Codex 按轮 Diff")
+    links.add_argument(
+        "--portable", action="store_true", help="Windows 转发和工作机通用的回环地址"
+    )
     sub = commands.add_parser("dispatch")
     sub.add_argument("workflow", nargs="?", default="agent")
     sub.add_argument("--path", type=Path)
@@ -144,7 +167,14 @@ def main():
         case "handlers":
             value = storage.handlers(root)
         case "link":
-            value = link(root, a.path)
+            if a.diff:
+                value = diff_link(a.path)
+            elif a.path:
+                value = link(root, Path(a.path))
+            else:
+                links.error("请指定文件或 --diff")
+            if a.portable:
+                value = PORTABLE_BASE + value.removeprefix(BASE)
         case "check":
             from .reader import report_id
 

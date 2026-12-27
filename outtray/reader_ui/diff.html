@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Outtray · 按轮查看 Diff</title>
+<link rel="stylesheet" href="/ui/diff.css">
+<script defer src="/ui/diff.js"></script>
+</head>
+<body>
+<main id="popup" aria-label="Outtray 按轮 Diff">
+<header class="bar">
+<h1><a href="/" title="回到书架">Outtray</a> <i>·</i> Turn Diff</h1>
+<nav class="keys" aria-label="快捷键">
+<button class="wide" data-act="tab"><u>Tab</u> 切换面板</button><span class="wide">·</span>
+<div class="small"><button data-act="older" aria-label="上一轮"><u>[</u></button> <button data-act="newer" aria-label="下一轮"><u>]</u></button> 切轮</div><span class="small">·</span>
+<div class="minor"><button data-act="down" aria-label="下移"><u>j</u></button> <button data-act="up" aria-label="上移"><u>k</u></button> 上下</div><span class="minor">·</span>
+<div class="wide"><button data-act="next" aria-label="下一差异块"><u>n</u></button> <button data-act="prev" aria-label="上一差异块"><u>p</u></button> 差异块</div><span class="wide">·</span>
+<button data-act="comment"><u>c</u> 评论</button><span>·</span>
+<button data-act="zoom" id="zoom"><u>z</u> 放大</button><span>·</span>
+<button class="wide" data-act="close"><u>q</u> 书架</button>
+</nav>
+<div class="actions">
+<button data-act="picker"><u>/</u> 切换会话</button>
+<button id="refresh" data-act="refresh"><u>r</u> 刷新</button>
+</div>
+</header>
+<div id="notice" role="status">正在读取 Codex 补丁…</div>
+<section class="box overview">
+<h2>概览</h2>
+<span class="legend">已记录补丁 · 可能遗漏命令行改动</span>
+<button id="threadName" class="cut" data-act="picker"></button>
+<span class="sep rootsep">│</span>
+<div class="scope cut"><b id="turn"></b><strong class="cut" id="title"></strong><span class="muted extended" id="time"></span></div>
+<div class="stats" id="stats" title="增删行按每次记录的补丁累计，含对同一行的多次修改"></div>
+</section>
+<div class="cols">
+<aside class="side">
+<section class="box" id="turnsPanel">
+<h2>轮次 <i id="total"></i></h2>
+<span class="legend">有补丁的轮次</span>
+<div class="list" id="turns"></div>
+</section>
+<section class="box" id="filesPanel">
+<h2>文件 <i id="filecount"></i></h2>
+<div id="files" class="list"></div>
+</section>
+</aside>
+<section class="box patch" id="codePanel">
+<h2 class="cut">本轮补丁 <i>·</i> <span class="dirname" id="dir"></span><span id="filename"></span></h2>
+<div class="legend"><button data-act="prev" aria-label="上一差异块">‹</button> <span id="chunk"></span> <button data-act="next" aria-label="下一差异块">›</button></div>
+<div class="code" id="code"><div class="paper" id="lines"></div></div>
+</section>
+</div>
+<section class="box drafts" id="draftPanel">
+<h2>审查草稿 <i id="noteCount"></i></h2>
+<span class="legend"><span class="muted">仅本页保留 · </span><button id="copy" data-act="copy" disabled>复制反馈</button></span>
+<div id="notes"></div>
+<form class="compose" id="compose">
+<b>›</b><span class="loc" id="anchor"></span>
+<input id="draft" autocomplete="off" aria-label="写下评论" placeholder="选中代码行，按 c 写下评论…">
+<button id="save" disabled>↵ 加入草稿</button>
+</form>
+</section>
+</main>
+<dialog id="picker" aria-label="切换会话">
+<header><input id="search" type="search" autocomplete="off" aria-label="搜索会话" placeholder="搜索会话、目录或 ID" autofocus>
+<button id="dismiss">Esc 关闭</button></header>
+<div id="sessions"></div>
+</dialog>
+<dialog id="manual" aria-label="复制草稿">
+<header>请选中并复制下方反馈 <button id="done">关闭</button></header>
+<textarea id="selection" readonly></textarea>
+</dialog>
+</body>
+</html>

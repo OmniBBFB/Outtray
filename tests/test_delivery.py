@@ -56,6 +56,39 @@ def test_report_move_and_conflict(setup):
     assert client.get(url).status_code == 409
 
 
+def test_diff_link_and_portable_redirects(setup, monkeypatch, capsys):
+    root, bundle, client = setup
+    portable = "http://127.0.0.1:28766"
+    thread = "01234567-89ab-cdef-0123-456789abcdef"
+    for args, expected in [
+        (["--diff"], BASE + "/diff"),
+        (["--portable", "--diff", thread], portable + "/diff/" + thread),
+    ]:
+        monkeypatch.setattr(sys, "argv", ["outtray", "link", *args])
+        main()
+        url = capsys.readouterr().out.strip()
+        assert url == expected
+        assert client.get(url).status_code == 200
+    path = bundle / "page.html"
+    path.write_text("example")
+    monkeypatch.setattr(
+        sys, "argv", ["outtray", "--root", str(root), "link", "--portable", str(path)]
+    )
+    main()
+    url = capsys.readouterr().out.strip()
+    assert url.startswith(portable + "/open/")
+    assert client.get(url).headers["location"].startswith("http://127.0.0.1:28767/")
+    assert (
+        client.get(link(root, path))
+        .headers["location"]
+        .startswith("http://127.0.0.1:8767/")
+    )
+    path.write_text(
+        '<meta name="outtray:report" content="1"><meta name="outtray:id" content="port"><title>P</title><article><section id="x">Y</section></article>'
+    )
+    assert client.get(url).headers["location"] == portable + "/r/port"
+
+
 def test_registered_handler_opt_in(tmp_path, monkeypatch):
     root = tmp_path / "outputs"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))

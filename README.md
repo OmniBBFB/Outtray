@@ -22,6 +22,20 @@ Outtray 是为 Linux 终端用户设计的 Codex Skill。每次任务都有自�
 
 [日报与周报](http://127.0.0.1:8766/?shelf=calendar)共用一张日历。点日期同时查看当天的个人概览和工作日报，点右侧篇数查看该周结束的所有周报。打开个人日报原文可按日期前后翻阅。要跨栏目搜索，选[全部](http://127.0.0.1:8766/?shelf=all)。[如何收录新旧报告](docs/reader.md#mebrew-日报和周报)
 
+## 按轮查看 Codex 补丁
+
+从本机书架点「按轮查看 Diff」，或运行 `outtray link --diff` 获取地址。默认打开最近有补丁的会话。要直达指定会话，在 Codex 中运行 `outtray link --diff "$CODEX_THREAD_ID"`。
+
+按 `/` 搜索会话，按 `[` 和 `]` 切轮。选中文件后，按 `n` 和 `p` 跳到下一处或上一处改动。按 `z` 放大或还原。点击代码行，按 `c` 输入评论，回车加入草稿。点「复制反馈」可带上轮次、路径和行号。草稿只保存在当前页面，离开前先复制。按 `r` 重新读取补丁并保留草稿。
+
+Outtray 只读工作机 Codex 历史数据库里的已完成 `fileChange` 记录。子代理的改动归入原轮次。同一文件的多次编辑按顺序展示，增删行数累计计算。Shell 命令、格式化工具和手动编辑可能没有补丁记录。页面不读取工作目录中的文件，也不会向会话发送消息。局域网阅读器不提供会话列表和补丁接口。
+
+### 在 Windows 和 Linux 使用同一链接
+
+在工作机安装或更新 Outtray 后，运行 `systemctl --user enable --now outtray-alias@8766.socket outtray-alias@8767.socket`。两个入口只绑定回环地址。让 Windows Workspace 在开启反向连接时同时转发 Windows 的 28766、28767 到工作机的 8766、8767。只在信任的电脑使用，本机其他进程也可访问这些内容。
+
+运行 `outtray link --portable --diff`，或用 `outtray link --portable 文件` 获取两端浏览器都能使用的地址。Windows 保留了 8766 时，直接粘贴地址应使用 28766。新版 Workspace 会在点击聊天中的 8766 链接时自动换端口。原有工作机链接和 Kitty 分发方式不变。
+
 ## 快速开始
 
 适用于 Linux 桌面。需要 Python 3.12+、[uv](https://docs.astral.sh/uv/)、systemd 用户服务、Neovim、`xdg-open`、`xdg-terminal-exec` 和安装在 `~/.cargo/bin/dufs` 的 [dufs](https://github.com/sigoden/dufs)。推荐使用 Kitty，其他终端可运行 `outtray open 文件路径`。
@@ -69,7 +83,9 @@ systemctl --user enable --now outtray-lan.service
 
 按提示设置独立密码。在另一台设备打开命令输出的 HTTPS 地址。首次访问会看到自签名证书提示，核对浏览器中的 SHA-256 指纹与命令输出一致后再输入密码。
 
-设备共用报告、版本、批注和进度。局域网入口只接受来自私有 IPv4 地址的连接，不提供 `/open` 或普通文件预览。本机的 `http://127.0.0.1:8766/` 仍可免密访问。
+设备共用报告、版本、批注和进度。局域网入口只接受来自私有 IPv4 地址的连接。本机的 `http://127.0.0.1:8766/` 仍可免密访问。
+
+如需在另一台设备上预览单文件 HTML，把 `outtray link 文件` 输出的完整本机 `/open/` 链接写入 `~/.config/outtray/lan/previews.txt`，每行一个。访问时将链接开头的 `http://127.0.0.1:8766` 换成上面的 HTTPS 地址，保留原路径。登录后，预览页可运行内联脚本和样式。其他文件默认不可用。删去对应行即可撤销后续访问。
 
 - 改密、更换地址或续期时，重新运行 `outtray setup-lan <内网地址>`，再执行 `systemctl --user restart outtray-lan.service`。重启后需要重新登录。证书有效期一年，地址变化或剩余不足 30 天时重新签发。
 - 配置、密码校验值和证书私钥保存在 `~/.config/outtray/lan/`。请勿分享该目录。要复核指纹，运行 `openssl x509 -in ~/.config/outtray/lan/cert.pem -noout -sha256 -fingerprint`。

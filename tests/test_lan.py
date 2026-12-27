@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
+from outtray import lan_config, opener
 from outtray.lan import LanAccess, private_ipv4
 from outtray.reader import create_app
 
@@ -19,7 +20,8 @@ POSITION = f"/state/rain/{REV}/position"
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     folder = tmp_path / "agent"
     folder.mkdir()
     (folder / "rain.html").write_text(REPORT)
@@ -106,6 +108,60 @@ def test_gated_reader_and_logout(client):
         client.get("/", headers={"Cookie": f"__Host-outtray={saved}"}).status_code
         == 401
     )
+
+
+def test_lan_preview_requires_login_and_exact_opt_in(client, tmp_path):
+    folder = tmp_path / "agent" / "demo" / "bundle"
+    folder.mkdir(parents=True)
+    (folder / ".outtray-id").write_text("a" * 32)
+    preview = folder / "index.html"
+    preview.write_text("<script>document.title = '样稿'</script>")
+    url = opener.make_url(tmp_path, preview)
+    path = url.removeprefix(opener.BASE)
+    config = lan_config.directory() / "previews.txt"
+    config.parent.mkdir(parents=True)
+
+    login = client.get(path)
+    assert login.status_code == 401
+    assert "访问密码" in login.text and "样稿" not in login.text
+    assert "sandbox" not in login.headers["Content-Security-Policy"]
+    client.post("/login", headers=HEADERS, content=PASSWORD).raise_for_status()
+    assert client.get(path).status_code == 404
+    config.write_text(url + "\n")
+    page = client.get(path, follow_redirects=False)
+    assert page.status_code == 200 and page.content == preview.read_bytes()
+    assert page.headers["Content-Type"].startswith("text/html")
+    assert page.headers["Cache-Control"] == "no-store"
+    policy = page.headers["Content-Security-Policy"]
+    assert "sandbox allow-scripts" in policy and "allow-same-origin" not in policy
+    assert "default-src 'none'" in policy and "form-action 'none'" in policy
+    assert "script-src 'unsafe-inline'" in policy
+    assert "style-src 'unsafe-inline'" in policy
+    assert "sandbox" not in client.get("/").headers["Content-Security-Policy"]
+    assert client.get(path + "?v=1").status_code == 404
+
+    (folder / "other.html").write_text("other")
+    assert client.get(path.replace("index", "other")).status_code == 404
+    config.write_text("")
+    assert client.get(path).status_code == 404
+
+
+def test_lan_preview_rejects_non_html_and_symlinks(client, tmp_path):
+    folder = tmp_path / "agent" / "demo" / "bundle"
+    folder.mkdir(parents=True)
+    (folder / ".outtray-id").write_text("b" * 32)
+    (folder / "file.txt").write_text("private")
+    (folder / "link.htm").symlink_to(folder / "file.txt")
+    (folder / "folder.html").mkdir()
+    paths = [
+        f"/open/{'b' * 32}/{name}" for name in ("file.txt", "link.htm", "folder.html")
+    ]
+    config = lan_config.directory() / "previews.txt"
+    config.parent.mkdir(parents=True)
+    config.write_text("\n".join(opener.BASE + path for path in paths))
+    client.post("/login", headers=HEADERS, content=PASSWORD).raise_for_status()
+    for path in paths:
+        assert client.get(path).status_code == 404
 
 
 def test_session_expires_on_server(client, monkeypatch):

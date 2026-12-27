@@ -38,6 +38,8 @@
 <progress id="progress" value="{{ doc.fraction }}" max="1"></progress>
 {% elif lan %}
 <button id="logout">退出登录</button>
+{% else %}
+<a href="/diff">按轮查看 Diff →</a>
 {% endif %}
 </header>
 {% if not doc %}

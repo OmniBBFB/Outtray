@@ -106,8 +106,6 @@ def launch(root: Path, url: str, dry_run: bool = False) -> list[str]:
                 [
                     "--",
                     "nvim",
-                    "-u",
-                    "NONE",
                     "-i",
                     "NONE",
                     "--cmd",

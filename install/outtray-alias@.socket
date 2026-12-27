@@ -1,0 +1,8 @@
+[Unit]
+Description=Outtray loopback alias on 2%i
+
+[Socket]
+ListenStream=127.0.0.1:2%i
+
+[Install]
+WantedBy=sockets.target

@@ -22,6 +22,7 @@ def bundle(tmp_path, monkeypatch):
     ("name", "mode"),
     [
         ("README.MD", "nvim"),
+        ("notes.txt", "nvim"),
         ("+q;echo $HOME.py", "nvim"),
         ("main.ts", "nvim"),
         ("表格.JSON", "terminal"),
@@ -47,7 +48,9 @@ def test_launch(tmp_path, bundle, name, mode, monkeypatch):
     argv = opener.launch(tmp_path, url, dry_run=True)
     popen.assert_not_called()
     if mode == "nvim":
-        assert "nvim" in argv and "set nomodeline noexrc" in argv
+        assert argv[argv.index("--") + 1] == "nvim"
+        assert "-u" not in argv and "--clean" not in argv
+        assert "set nomodeline noexrc" in argv
         assert argv[-2:] == ["--", str(target)]
     elif mode == "terminal":
         assert argv[0] == "xdg-terminal-exec" and f"--dir={bundle}" in argv

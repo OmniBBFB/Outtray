@@ -92,6 +92,8 @@ runpy.run_module("outtray.cli", run_name="__main__")
     for file in (SRC / "install").glob("*.service"):
         if file.name != "outputs-preview.service" or not (units / file.name).exists():
             put(units / file.name, file.read_text())
+    for file in (SRC / "install").glob("*.socket"):
+        put(units / file.name, file.read_text())
     put(
         units / "outtray-clean.timer", (SRC / "install/outtray-clean.timer").read_text()
     )

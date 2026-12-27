@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
 
+from . import lan_config, opener, turn_diff
 from .lan import LanAccess
 from .periods import classify, period_for, series_for, shelves
 from .report_calendar import digest_sections, report_calendar
@@ -235,7 +236,9 @@ def create_app(
         elif lan and req.method == "POST" and path == "/login":
             response = await lan.login(req)
         elif lan and not lan.authenticated(req):
-            if req.method == "GET" and (path == "/" or path.startswith("/r/")):
+            if req.method == "GET" and (
+                path == "/" or path.startswith(("/r/", "/open/"))
+            ):
                 nonce = secrets.token_urlsafe()
                 policy += f"; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'"
                 response = HTMLResponse(
@@ -247,6 +250,12 @@ def create_app(
             response = lan.logout(req)
         else:
             response = await call_next(req)
+            if lan and path.startswith("/open/") and response.status_code == 200:
+                policy = (
+                    "sandbox allow-scripts allow-forms; default-src 'none'; "
+                    "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+                )
         response.headers.update(
             {
                 "Content-Security-Policy": policy,
@@ -256,6 +265,27 @@ def create_app(
             }
         )
         return response
+
+    if lan is None:
+        turn_diff.register(app, UI)
+    else:
+
+        @app.get("/open/{identifier}/{relative:path}")
+        def preview(req: Request):
+            try:
+                url = opener.BASE + req.scope["raw_path"].decode("ascii")
+                config = lan_config.directory() / "previews.txt"
+                if (
+                    req.scope["query_string"]
+                    or url not in config.read_text(encoding="utf-8").splitlines()
+                ):
+                    raise HTTPException(404)
+                path = opener.resolve_url(root, url)
+                if path.suffix.lower() not in (".html", ".htm") or not path.is_file():
+                    raise HTTPException(404)
+                return HTMLResponse(path.read_bytes())
+            except (OSError, ValueError):
+                raise HTTPException(404) from None
 
     def discover(db):
         found = defaultdict(dict)
