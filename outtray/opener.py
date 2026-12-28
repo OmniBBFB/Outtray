@@ -16,10 +16,23 @@ _NVIM = set(
 """.split()
 )
 BASE = "http://127.0.0.1:8766"
+PREVIEW_BASE = "http://127.0.0.1:8767"
+PORTABLE_HOST = "127.0.0.1:28766"
+_PORTABLE_ORIGINS = {
+    BASE: "http://" + PORTABLE_HOST,
+    PREVIEW_BASE: "http://127.0.0.1:28767",
+}
 OPEN_PREFIX = BASE + "/open/"
 _URL = re.compile(
     re.escape(OPEN_PREFIX) + r"([a-f0-9]{32})/((?:[a-zA-Z0-9._~/-]|%[a-fA-F0-9]{2})*)"
 )
+
+
+def portable_url(url: str) -> str:
+    for local, portable in _PORTABLE_ORIGINS.items():
+        if url.startswith(local + "/"):
+            return portable + url.removeprefix(local)
+    raise ValueError("无效的 Outtray 地址")
 
 
 def kind(path: Path) -> str:
@@ -84,9 +97,7 @@ def browser_url(root: Path, path: Path) -> str:
     target = resolve_url(root, make_url(root, path))
     if kind(target) != "browser":
         raise ValueError("此产物未指定浏览器打开")
-    return "http://127.0.0.1:8767/" + quote(
-        target.relative_to(root.resolve()).as_posix()
-    )
+    return PREVIEW_BASE + "/" + quote(target.relative_to(root.resolve()).as_posix())
 
 
 def launch(root: Path, url: str, dry_run: bool = False) -> list[str]:

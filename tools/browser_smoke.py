@@ -17,6 +17,7 @@ from outtray.cli import application, link
 
 def verify(tmp):
     os.environ.update(
+        CODEX_HOME=str(tmp / "codex"),
         XDG_STATE_HOME=str(tmp / "state"),
         XDG_CONFIG_HOME=str(tmp / "config"),
     )
@@ -171,6 +172,7 @@ def verify(tmp):
         if shutil.which("gio"):
             with patch.dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / "data")):
                 verify_deletion(page, base, root, new)
+        verify_turn_links(page, base)
         assert not errors, errors
         browser.close()
         server.should_exit = True
@@ -178,6 +180,59 @@ def verify(tmp):
         print(
             "Verified empty non-browser response, search, notes, highlight, progress, move, rename, revision, study ratings, review, daily navigation, shared calendar and narrow layout"
         )
+
+
+def verify_turn_links(page, base):
+    page.set_viewport_size({"width": 1280, "height": 780})
+    thread = {"id": "root", "title": "示例", "cwd": "/example"}
+    turns = [
+        {
+            "id": key,
+            "no": number,
+            "title": key,
+            "changes": [{"kind": "add", "path": "a.py", "diff": "example"}],
+        }
+        for key, number in [("later", 5), ("earlier", 2)]
+    ]
+    page.route(
+        "**/api/diff/threads", lambda route: route.fulfill(json={"threads": [thread]})
+    )
+    page.route(
+        "**/api/diff/threads/root",
+        lambda route: route.fulfill(json=dict(thread, turns=turns)),
+    )
+    url = base + "/diff/root"
+    page.goto(url)
+    expect(page.locator("#turn")).to_have_text("第 5 轮")
+    page.click('#turns [data-t="1"]')
+    pinned = url + "?turn=earlier"
+    expect(page).to_have_url(pinned)
+    turns.insert(0, dict(turns[0], id="new", no=6))
+    page.reload()
+    expect(page.locator("#turn")).to_have_text("第 2 轮")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+    page.fill("#draft", "请补测试")
+    page.press("#draft", "Enter")
+    page.click("#refresh")
+    expect(page.locator("#turn")).to_have_text("第 2 轮")
+    page.click("#copy")
+    expect(page.locator("#copy")).to_have_text("已复制")
+    message = page.evaluate("navigator.clipboard.readText()")
+    assert pinned in message and "请补测试" in message
+    page.keyboard.press("]")
+    expect(page).to_have_url(url + "?turn=later")
+    page.goto(base + "/diff?turn=earlier")
+    expect(page.locator("#notice")).to_contain_text("缺少会话 ID")
+    page.goto(url + "?turn=gone")
+    expect(page.locator("#notice")).to_contain_text("找不到指定轮次")
+    expect(page.locator("#turn")).to_be_hidden()
+    page.click("#refresh")
+    expect(page.locator("#notice")).to_contain_text("找不到指定轮次")
+    expect(page).to_have_url(url + "?turn=gone")
+    page.get_by_role("button", name="查看最新一轮").click()
+    expect(page.locator("#turn")).to_have_text("第 6 轮")
+    expect(page).to_have_url(url + "?turn=new")
+    print("Verified pinned turn links, refresh, feedback and missing-turn recovery")
 
 
 def verify_deletion(page, base, root, keep):

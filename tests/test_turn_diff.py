@@ -180,5 +180,5 @@ def test_no_diff_routes_even_after_lan_login(tmp_path):
     with TestClient(app, base_url=base, client=("192.168.1.4", 2024)) as remote:
         headers = {"Origin": base, "X-Outtray": "reader"}
         assert remote.post("/login", headers=headers, content="test").status_code == 204
-        for path in ["/diff", "/diff/root", API, API + "/root"]:
+        for path in ["/diff", "/diff/root", "/diff/root?turn=c", API, API + "/root"]:
             assert remote.get(path).status_code == 404

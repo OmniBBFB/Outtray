@@ -5,7 +5,9 @@ description: 管理 Agent 生成的独立产物。用于选择工作流、创建
 
 # Outtray
 
-先读 `~/outputs/CONTRACT.md`。入口命令是 `~/.local/bin/outtray`。项目正式文档和代码留在项目，已有文件或用户指定位置优先。归属有实际歧义时先问。不要为了生成链接而复制原件。
+随口问答直接在对话里回答，用户未要求保存或交付时不额外生成报告。分享某一轮的代码改动时，用 `outtray link --diff "$CODEX_THREAD_ID" --turn "$turn_id"` 生成直达链接，填写已核实的完整轮次 ID。只有会话 ID 时用 `outtray link --diff "$CODEX_THREAD_ID"` 并说明会打开最新有补丁的一轮。
+
+处理产物前先读 `~/outputs/CONTRACT.md`。入口命令是 `~/.local/bin/outtray`。项目正式文档和代码留在项目，已有文件或用户指定位置优先。归属有实际歧义时先问。不要为了生成链接而复制原件。
 
 生成 MeBrew 日报、周报或工作日报合辑时，先查 `outtray dispatch mebrew`。已启用默认 MeBrew 书架时，按 [Reader 的日期规则](reader.md#mebrew-日报和周报) 查找同一期的 HTML 或引用。个人日报、工作日报和周报按类型分别收录，共用“日报与周报”日历。多日合辑的章节 ID 用 `day-YYYY-MM-DD`。跨批次的前后篇由 Reader 计算。
 

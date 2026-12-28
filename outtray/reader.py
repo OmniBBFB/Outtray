@@ -197,6 +197,66 @@ class BundlePreview:
     fingerprint: str
 
 
+def scan_reports(root, roots):
+    found = defaultdict(dict)
+    candidates = []
+    protected = set()
+    mebrew = root / "mebrew"
+    for folder in dict.fromkeys(roots):
+        if folder.resolve() != folder.absolute() or not folder.is_relative_to(root):
+            continue
+        for parent, dirs, files in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in files:
+                path = Path(parent) / name
+                if name.startswith(".") or path.is_symlink():
+                    continue
+                period = None
+                if (
+                    folder == mebrew
+                    and path.parent.parent == mebrew
+                    and path.suffix in (".ref", ".html")
+                ):
+                    period = period_for(path)
+                try:
+                    if path.suffix == ".ref":
+                        if folder == mebrew and (key := reference_id(path)):
+                            protected.add(key)
+                            if period:
+                                candidates.append((period, key))
+                        continue
+                    parsed = parse(path)
+                except (OSError, UnicodeError):
+                    continue
+                if parsed:
+                    key, rev, title, article = parsed
+                    found[key][path] = rev, title, article
+                    if period:
+                        candidates.append((period, key))
+    return found, candidates, protected
+
+
+def register_snapshots(db, found):
+    current = {}
+    for key, entries in found.items():
+        if len(entries) != 1:
+            continue
+        rev, title, article = next(iter(entries.values()))
+        if (
+            db.execute(
+                "SELECT 1 FROM revisions WHERE report=? AND rev=?", (key, rev)
+            ).fetchone()
+            is None
+        ):
+            db.execute(
+                "INSERT OR IGNORE INTO revisions(report,rev,title,html) VALUES(?,?,?,?)",
+                (key, rev, title, safe_article(article)),
+            )
+        current[key] = rev
+    conflicts = {k: list(v) for k, v in found.items() if len(v) > 1}
+    return current, conflicts
+
+
 def removable_bundles(root, found, protected):
     try:
         eligible = storage.agent_bundles(root)
@@ -325,58 +385,8 @@ def create_app(
                 raise HTTPException(404) from None
 
     def discover(db):
-        found = defaultdict(dict)
-        candidates = []
-        protected = set()
-        mebrew = root / "mebrew"
-        for folder in dict.fromkeys(roots):
-            if folder.resolve() != folder.absolute() or not folder.is_relative_to(root):
-                continue
-            for parent, dirs, files in os.walk(folder):
-                dirs[:] = [d for d in dirs if not d.startswith(".")]
-                for name in files:
-                    path = Path(parent) / name
-                    if name.startswith(".") or path.is_symlink():
-                        continue
-                    period = None
-                    if (
-                        folder == mebrew
-                        and path.parent.parent == mebrew
-                        and path.suffix in (".ref", ".html")
-                    ):
-                        period = period_for(path)
-                    try:
-                        if path.suffix == ".ref":
-                            if folder == mebrew and (key := reference_id(path)):
-                                protected.add(key)
-                                if period:
-                                    candidates.append((period, key))
-                            continue
-                        parsed = parse(path)
-                    except (OSError, UnicodeError):
-                        continue
-                    if parsed:
-                        key, rev, title, article = parsed
-                        found[key][path] = rev, title, article
-                        if period:
-                            candidates.append((period, key))
-        current = {}
-        for key, entries in found.items():
-            if len(entries) != 1:
-                continue
-            path, (rev, title, article) = next(iter(entries.items()))
-            if (
-                db.execute(
-                    "SELECT 1 FROM revisions WHERE report=? AND rev=?", (key, rev)
-                ).fetchone()
-                is None
-            ):
-                db.execute(
-                    "INSERT OR IGNORE INTO revisions(report,rev,title,html) VALUES(?,?,?,?)",
-                    (key, rev, title, safe_article(article)),
-                )
-            current[key] = rev
-        conflicts = {k: list(v) for k, v in found.items() if len(v) > 1}
+        found, candidates, protected = scan_reports(root, roots)
+        current, conflicts = register_snapshots(db, found)
         bundles = {} if lan else removable_bundles(root, found, protected)
         return current, conflicts, classify(candidates, current), bundles
 

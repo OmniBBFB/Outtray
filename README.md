@@ -26,9 +26,11 @@ Outtray 是为 Linux 终端用户设计的 Codex Skill。每次任务都有自�
 
 ## 按轮查看 Codex 补丁
 
-从本机书架点「按轮查看 Diff」，或运行 `outtray link --diff` 获取地址。默认打开最近有补丁的会话。要直达指定会话，在 Codex 中运行 `outtray link --diff "$CODEX_THREAD_ID"`。
+从本机书架点「按轮查看 Diff」，或运行 `outtray link --diff` 获取地址。默认打开最近有补丁的会话。运行 `outtray link --diff "$CODEX_THREAD_ID"` 可打开指定会话中最新一轮有记录的补丁。
 
-按 `/` 搜索会话，按 `[` 和 `]` 切轮。选中文件后，按 `n` 和 `p` 跳到下一处或上一处改动。按 `z` 放大或还原。点击代码行，按 `c` 输入评论，回车加入草稿。点「复制反馈」可带上轮次、路径和行号。草稿只保存在当前页面，离开前先复制。按 `r` 重新读取补丁并保留草稿。
+要在本机重新打开正在审查的那一轮，直接复制切轮后的浏览器地址，或用 `outtray link --diff "$CODEX_THREAD_ID" --turn "$turn_id"` 生成链接。`turn_id` 是 Codex 记录的完整轮次 ID，页面上的序号只用于显示。带 `?turn=` 的链接在出现新补丁后仍定位到原轮次。找不到指定轮次时，页面会提示并提供「查看最新一轮」选项。
+
+按 `/` 搜索会话，按 `[` 和 `]` 切轮。选中文件后，按 `n` 和 `p` 跳到下一处或上一处改动。按 `z` 放大或还原。点击代码行，按 `c` 输入评论，回车加入草稿。点「复制反馈」可带上该轮链接、路径和行号。草稿只保存在当前页面，离开前先复制。按 `r` 重新读取补丁并保留草稿。
 
 Outtray 只读工作机 Codex 历史数据库里的已完成 `fileChange` 记录。子代理的改动归入原轮次。同一文件的多次编辑按顺序展示，增删行数累计计算。Shell 命令、格式化工具和手动编辑可能没有补丁记录。页面不读取工作目录中的文件，也不会向会话发送消息。局域网阅读器不提供会话列表和补丁接口。
 
@@ -36,7 +38,7 @@ Outtray 只读工作机 Codex 历史数据库里的已完成 `fileChange` 记录
 
 在工作机安装或更新 Outtray 后，运行 `systemctl --user enable --now outtray-alias@8766.socket outtray-alias@8767.socket`。两个入口只绑定回环地址。让 Windows Workspace 在开启反向连接时同时转发 Windows 的 28766、28767 到工作机的 8766、8767。只在信任的电脑使用，本机其他进程也可访问这些内容。
 
-运行 `outtray link --portable --diff`，或用 `outtray link --portable 文件` 获取两端浏览器都能使用的地址。Windows 保留了 8766 时，直接粘贴地址应使用 28766。新版 Workspace 会在点击聊天中的 8766 链接时自动换端口。原有工作机链接和 Kitty 分发方式不变。
+运行 `outtray link --portable --diff`，或用 `outtray link --portable 文件` 获取转发地址。指定轮次时也可加 `--portable`。HTML、PDF、SVG 和 Diff 可以直接预览。Markdown、代码、数据和目录等本地目标只显示在工作机打开的操作说明。Windows 保留了 8766 时，直接粘贴地址应使用 28766。新版 Workspace 会在点击聊天中的 8766 链接时自动换端口。原有工作机链接和 Kitty 分发方式不变。
 
 ## 快速开始
 

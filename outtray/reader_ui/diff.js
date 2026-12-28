@@ -246,6 +246,8 @@ function chooseFile(index,at) {
 function chooseTurn(index,at) {
     t = clip(index,turns.length);
     const entry = current();
+    const url = '/diff/'+encodeURIComponent(active.id)+'?'+new URLSearchParams({turn:entry.id});
+    history.replaceState(null,'',url);
     files = groupFiles(entry.changes);
     $('draft').value = entry.review.draft || '';
     $('save').disabled = !$('draft').value.trim();
@@ -260,7 +262,7 @@ function updateDraft() {
 
 async function copyNotes() {
     const entry = current();
-    const message = '第 '+entry.no+' 轮 · '+entry.title+'\n'+entry.notes.map(n => '- '+n.at+'  '+n.text).join('\n');
+    const message = '第 '+entry.no+' 轮 · '+entry.title+'\n'+location.href+'\n'+entry.notes.map(n => '- '+n.at+'  '+n.text).join('\n');
     try {
         await navigator.clipboard.writeText(message);
         if (current() === entry) $('copy').textContent = '已复制';
@@ -273,7 +275,7 @@ async function copyNotes() {
 
 function action(a) {
     if (a === 'close') { location.href = '/'; return; }
-    if (a === 'refresh') { load(active?.id || deepLink(), true); return; }
+    if (a === 'refresh') { load(true); return; }
     if (a === 'picker') {
         $('search').value = '';
         listSessions();
@@ -385,7 +387,7 @@ $('sessions').onclick = e => {
     const el = e.target.closest('button');
     if (!el) return;
     $('picker').close();
-    load(threads[+el.dataset.session].id);
+    openThread(threads[+el.dataset.session].id);
 };
 
 async function get(url) {
@@ -397,13 +399,16 @@ async function get(url) {
     return response.json();
 }
 
-function deepLink() {
-    return location.pathname.split('/')[2];
+function openThread(id) {
+    history.replaceState(null,'','/diff/'+encodeURIComponent(id));
+    load();
 }
 
-async function load(id, refresh=false) {
+async function load(refresh=false) {
+    let id = location.pathname.split('/')[2];
+    const turnId = new URLSearchParams(location.search).get('turn');
     const sequence = ++request;
-    const previous = id && active?.id===id && current() ? {turn:current().id,line} : null;
+    const keepLine = refresh && active?.id===id && current()?.id===turnId;
     $('popup').classList.remove('ready');
     $('notice').hidden = false;
     $('notice').textContent = '正在读取 Codex 补丁…';
@@ -415,6 +420,10 @@ async function load(id, refresh=false) {
             threads = index.threads;
             if ($('picker').open) listSessions();
         }
+        if (!id && turnId!==null) {
+            $('notice').textContent = '轮次链接缺少会话 ID。按 / 切换会话。';
+            return;
+        }
         id ||= threads[0]?.id;
         if (!id) {
             $('notice').textContent = '没有找到已记录的文件补丁。命令行写入可能不会留下补丁记录。';
@@ -424,7 +433,6 @@ async function load(id, refresh=false) {
         if (sequence !== request) return;
         active = data;
         document.title = 'Outtray · Turn Diff · ' + (data.title || data.id);
-        history.replaceState(null,'','/diff/'+encodeURIComponent(id));
         turns = data.turns.filter(turn=>turn.changes.length).map(turn => {
             const key = data.id+'/'+turn.id;
             if (!drafts.has(key)) drafts.set(key, {notes:[],draft:'',path:''});
@@ -435,10 +443,18 @@ async function load(id, refresh=false) {
             $('notice').textContent = '此会话没有已记录的文件补丁。按 / 切换会话。';
             return;
         }
+        const index = turnId===null ? 0 : turns.findIndex(turn => turn.id===turnId);
+        if (index < 0) {
+            $('notice').textContent = '找不到指定轮次的补丁。';
+            const latest = document.createElement('button');
+            latest.textContent = '查看最新一轮';
+            latest.onclick = () => openThread(id);
+            $('notice').append(latest);
+            return;
+        }
         $('notice').hidden = true;
         $('popup').classList.add('ready');
-        const index = turns.findIndex(turn => previous?.turn===turn.id);
-        chooseTurn(index,index>=0 ? previous.line : undefined);
+        chooseTurn(index,keepLine ? line : undefined);
     } catch (err) {
         if (sequence === request) {
             $('notice').textContent = '无法打开补丁。'+err.message+'。可按 r 刷新或按 / 切换会话。';
@@ -447,4 +463,4 @@ async function load(id, refresh=false) {
         if (sequence === request) $('refresh').disabled = false;
     }
 }
-load(deepLink());
+load();

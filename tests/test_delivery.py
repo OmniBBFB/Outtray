@@ -60,8 +60,15 @@ def test_diff_link_and_portable_redirects(setup, monkeypatch, capsys):
     root, bundle, client = setup
     portable = "http://127.0.0.1:28766"
     thread = "01234567-89ab-cdef-0123-456789abcdef"
+    turn = "0189abcd-0123-4567-89ab-0123456789ab"
     for args, expected in [
         (["--diff"], BASE + "/diff"),
+        (["--diff", thread, "--turn", turn], f"{BASE}/diff/{thread}?turn={turn}"),
+        (["--diff", thread, "--turn", "a+b&c"], f"{BASE}/diff/{thread}?turn=a%2Bb%26c"),
+        (
+            ["--portable", "--diff", thread, "--turn", turn],
+            f"{portable}/diff/{thread}?turn={turn}",
+        ),
         (["--portable", "--diff", thread], portable + "/diff/" + thread),
     ]:
         monkeypatch.setattr(sys, "argv", ["outtray", "link", *args])
@@ -87,6 +94,41 @@ def test_diff_link_and_portable_redirects(setup, monkeypatch, capsys):
         '<meta name="outtray:report" content="1"><meta name="outtray:id" content="port"><title>P</title><article><section id="x">Y</section></article>'
     )
     assert client.get(url).headers["location"] == portable + "/r/port"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--turn", "a", "file.md"],
+        ["--diff", "--turn", "a"],
+        ["--diff", "01234567-89ab-cdef-0123-456789abcdef", "--turn", ""],
+    ],
+)
+def test_turn_requires_thread_and_id(monkeypatch, args):
+    monkeypatch.setattr(sys, "argv", ["outtray", "link", *args])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("name", ["secret.md", "internal.csv", ""])
+def test_portable_local_only_notice(setup, monkeypatch, name):
+    root, bundle, client = setup
+    path = bundle / name
+    if name:
+        path.write_text("private contents")
+    popen = Mock()
+    monkeypatch.setattr("subprocess.Popen", popen)
+    url = link(root, path).replace(BASE, "http://127.0.0.1:28766")
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "工作机" in response.text and "outtray open" in response.text
+    assert "private contents" not in response.text
+    assert path.name not in response.text
+    assert "location" not in response.headers
+    assert client.get(url + "?bad").status_code == 404
+    popen.assert_not_called()
 
 
 def test_registered_handler_opt_in(tmp_path, monkeypatch):

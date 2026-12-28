@@ -7,20 +7,24 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 from . import opener, storage
 from .opener import BASE
 
-PORTABLE_BASE = "http://127.0.0.1:28766"
 
-
-def diff_link(thread_id: str | None) -> str:
+def diff_link(thread_id: str | None, turn_id: str | None = None) -> str:
+    if turn_id is not None and (not thread_id or not turn_id.strip()):
+        raise ValueError("--turn 需要会话 ID 和轮次 ID")
     if thread_id is None:
         return BASE + "/diff"
     try:
-        return f"{BASE}/diff/{uuid.UUID(thread_id)}"
+        url = f"{BASE}/diff/{uuid.UUID(thread_id)}"
     except ValueError:
         raise ValueError("需要完整的 Codex 会话 ID") from None
+    if turn_id is not None:
+        url += "?" + urlencode({"turn": turn_id})
+    return url
 
 
 def link(root: Path, path: Path) -> str:
@@ -51,7 +55,7 @@ def reader_roots(root: Path) -> list[Path]:
 
 def application(root: Path, data: Path):
     from fastapi import HTTPException, Request
-    from fastapi.responses import RedirectResponse, Response
+    from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
     from .reader import create_app
 
@@ -64,18 +68,21 @@ def application(root: Path, data: Path):
             if request.scope["query_string"]:
                 raise ValueError("Unexpected query")
             path = opener.resolve_url(root, url)
+            portable = request.headers.get("host") == opener.PORTABLE_HOST
             if opener.kind(path) != "browser":
+                if portable:
+                    return PlainTextResponse(
+                        "此文件或目录只能在工作机打开，浏览器无法预览。\n"
+                        "请在工作机的 Kitty 中点击原始链接，或将链接端口改为 8766，"
+                        "在工作机执行 outtray open '修改后的链接'。"
+                    )
                 return Response(status_code=204)
             destination = link(root, path)
-            portable = request.headers.get("host") == "127.0.0.1:28766"
-            if destination.startswith(BASE + "/r/"):
-                if portable:
-                    destination = PORTABLE_BASE + destination.removeprefix(BASE)
-                return RedirectResponse(destination)
-            url = opener.browser_url(root, path)
+            if not destination.startswith(BASE + "/r/"):
+                destination = opener.browser_url(root, path)
             if portable:
-                url = url.replace("127.0.0.1:8767/", "127.0.0.1:28767/", 1)
-            return RedirectResponse(url)
+                destination = opener.portable_url(destination)
+            return RedirectResponse(destination)
         except (OSError, ValueError):
             raise HTTPException(404, "找不到该产物，或链接不符合收纳协议") from None
 
@@ -104,6 +111,7 @@ def main():
     links = commands.add_parser("link")
     links.add_argument("path", nargs="?", help="文件路径，使用 --diff 时可指定会话 ID")
     links.add_argument("--diff", action="store_true", help="本机 Codex 按轮 Diff")
+    links.add_argument("--turn", help="与 --diff 会话 ID 一起使用，指定完整轮次 ID")
     links.add_argument(
         "--portable", action="store_true", help="Windows 转发和工作机通用的回环地址"
     )
@@ -168,13 +176,18 @@ def main():
             value = storage.handlers(root)
         case "link":
             if a.diff:
-                value = diff_link(a.path)
+                try:
+                    value = diff_link(a.path, a.turn)
+                except ValueError as exc:
+                    links.error(str(exc))
+            elif a.turn is not None:
+                links.error("--turn 需要 --diff 会话 ID")
             elif a.path:
                 value = link(root, Path(a.path))
             else:
                 links.error("请指定文件或 --diff")
             if a.portable:
-                value = PORTABLE_BASE + value.removeprefix(BASE)
+                value = opener.portable_url(value)
         case "check":
             from .reader import report_id
 
