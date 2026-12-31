@@ -1,9 +1,12 @@
 import hashlib
+import os
+from datetime import datetime
 
 import pytest
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
+from outtray import storage
 from outtray.reader import create_app, report_id
 
 HTML = """<!doctype html><html lang="zh"><head><title>雨夜</title>
@@ -173,3 +176,50 @@ def test_ratings_reject_invalid_patches_atomically(reader):
         c.get(READ).raise_for_status()
         response = c.post(ratings_path(plain), headers=HEADERS, json={"Q01": "yes"})
         assert response.status_code == 422
+
+
+def test_temporary_shelf_and_promotion(tmp_path, monkeypatch):
+    temporary, formal = tmp_path / "tmp", tmp_path / "agent"
+    bundle = temporary / "examples/2026-12-31_demo"
+    bundle.mkdir(parents=True)
+    original = bundle / "article.html"
+    original.write_text(HTML)
+    other = temporary / "samples/2026-12-31_two/report.html"
+    other.parent.mkdir(parents=True)
+    other.write_text(HTML.replace("sample_42", "older").replace("雨夜", "晨光"))
+    os.utime(other, (1, 1))
+    expires = datetime(2027, 1, 7, 12, 30)
+    monkeypatch.setattr(
+        storage,
+        "expires_at",
+        lambda folder: expires.timestamp() if folder == bundle else None,
+    )
+    client = TestClient(
+        create_app(tmp_path, tmp_path / "db", [formal, temporary]), base_url=BASE
+    )
+
+    def page(path):
+        response = client.get(path)
+        response.raise_for_status()
+        return BeautifulSoup(response.text, "html.parser")
+
+    home = page("/")
+    assert "雨夜" not in home.text and "晨光" not in home.text
+    assert home.select_one('.shelves a[href="/?shelf=tmp"] small').text == "2"
+    cards = page("/?shelf=tmp").select(".card")
+    assert [link["href"] for link in cards] == [READ, "/r/older"]
+    assert "2027-01-07 12:30 到期" in cards[0].text
+    assert "未登记到期时间" in cards[1].text
+    assert len(page("/?shelf=all").select(".card .expiry")) == 2
+    assert "2027-01-07 12:30 到期" in page(READ).select_one(".expiry").text
+
+    note = {"quote": "雨停了", "block": "block-first", "start": 2, "body": "记住"}
+    client.post(STATE + "/notes", headers=HEADERS, json=note).raise_for_status()
+    assert "雨夜" not in page("/").text
+    destination = formal / "examples" / bundle.name
+    destination.parent.mkdir(parents=True)
+    bundle.rename(destination)
+    assert page("/").select_one(".card")["href"] == READ
+    assert "雨夜" not in page("/?shelf=tmp").text
+    promoted = page(READ)
+    assert "记住" in promoted.text and not promoted.select(".expiry")

@@ -1,5 +1,6 @@
 [Unit]
-Description=Remove expired Outtray shortcuts
+Description=Remove stale Outtray shortcuts and trash expired temporary deliveries
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/outtray clean
+ExecStart=%h/.local/bin/outtray expire

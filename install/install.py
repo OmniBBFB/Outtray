@@ -60,7 +60,7 @@ def retire_legacy_handler():
 
 
 def install():
-    for cmd in ("xdg-terminal-exec", "xdg-open", "nvim", "uv", "systemctl"):
+    for cmd in ("xdg-terminal-exec", "xdg-open", "nvim", "uv", "systemctl", "gio"):
         if not shutil.which(cmd):
             sys.exit(f"Missing {cmd}")
     units = HOME / ".config/systemd/user"
@@ -98,7 +98,8 @@ runpy.run_module("outtray.cli", run_name="__main__")
         units / "outtray-clean.timer", (SRC / "install/outtray-clean.timer").read_text()
     )
     root = HOME / "outputs"
-    (root / "agent").mkdir(exist_ok=True, parents=True)
+    for folder in ("agent", "tmp"):
+        (root / folder).mkdir(exist_ok=True, parents=True)
     skill = HOME / ".codex/skills/outtray"
     for file in ("skill/SKILL.md", "skill/template.html", "docs/reader.md"):
         put(skill / Path(file).name, (SRC / file).read_text())
@@ -107,7 +108,9 @@ runpy.run_module("outtray.cli", run_name="__main__")
     block = f"""{start}
 ## Agent outputs
 
-保存独立文档、材料、报告或临时 MVP，或更新、移动、交付已有产物前，使用 Outtray Skill（`~/.codex/skills/outtray/SKILL.md`）并读取 `~/outputs/CONTRACT.md`。按工作流分发，默认使用 `~/outputs/`。主要交付链接用 `outtray link`，避免侧栏。用户指定路径和已有文件位置优先，项目正式文档和代码遵循项目约定，归属不确定时先询问。
+先判断是否需要文件。问答、讨论、调研、分析、排障默认只在对话答复。仅用户要求文件或完成任务必须独立使用时才交付。验证脚本、日志、截图、草稿等过程文件放 /tmp/ 下的任务目录，禁止放入 Outtray 或包内 build/。不要因为回复长、排版、提供链接或证明已完成而额外生成报告、预览页或压缩包。
+
+创建、更新、移动、转正或交付独立产物前，使用 Outtray Skill（`~/.codex/skills/outtray/SKILL.md`）并读取 `~/outputs/CONTRACT.md`。用户指定路径、已有文件、项目约定和专用工作流优先。普通新交付（含“生成报告”、试用原型）默认进 `~/outputs/tmp/`，保留 7 天，报告遵循 Reader 协议。明确正式或长期保留才进 `~/outputs/agent/`。要求保留已有临时成果时由 Agent 补齐材料并原包转正。主要交付链接用 `outtray link`，避免侧栏。
 {end}"""
     for path in (HOME / ".codex/AGENTS.md", root / "AGENTS.md"):
         text = path.read_text() if path.exists() else ""

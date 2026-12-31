@@ -19,13 +19,14 @@ def verify(tmp):
     os.environ.update(
         CODEX_HOME=str(tmp / "codex"),
         XDG_STATE_HOME=str(tmp / "state"),
+        XDG_DATA_HOME=str(tmp / "data"),
         XDG_CONFIG_HOME=str(tmp / "config"),
     )
     root = tmp / "outputs"
     cfg = tmp / "config/outtray"
     cfg.mkdir(parents=True)
     shutil.copyfile("install/handlers.toml", cfg / "handlers.toml")
-    folder = storage.create(root, "first", "sample")
+    folder = storage.create(root, "first", "sample", temporary=True)
     report = folder / "article.html"
     shutil.copyfile("examples/guide.html", report)
     other = folder / "notes.md"
@@ -53,6 +54,9 @@ def verify(tmp):
         )
         assert response.status == 204 and not response.body()
         page.goto(base)
+        expect(page.locator(".card")).to_have_count(0)
+        page.click('.shelves a[data-shelf="tmp"]')
+        expect(page.locator(".expiry")).to_contain_text("到期")
         page.keyboard.press("/")
         page.keyboard.insert_text("Outtray")
         page.locator(".card").click()
@@ -67,9 +71,15 @@ def verify(tmp):
         expect(page.locator(".note")).to_have_count(1)
         with page.expect_response(lambda r: r.url.endswith("/position") and r.ok):
             page.keyboard.press("G")
-        new = storage.move(
-            root, (folder / ".outtray-id").read_text().strip(), "second", folder.name
+        expect(page.locator(".expiry")).to_contain_text("到期")
+        (folder / "README.md").write_text("[指南](article.html)")
+        new = storage.promote(
+            root, (folder / ".outtray-id").read_text().strip(), "second"
         )
+        page.reload()
+        expect(page.locator(".expiry")).to_have_count(0)
+        expect(page.locator(".note p")).to_have_text("跨版本测试")
+        print("Verified temporary shelf, expiry, promotion and original annotated URL")
         target = (new / report.name).rename(new / "moved.html")
         page.goto(url)
         expect(page.locator(".note p")).to_have_text("跨版本测试")

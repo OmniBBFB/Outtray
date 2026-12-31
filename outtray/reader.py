@@ -8,6 +8,7 @@ import sqlite3
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from typing import Literal
@@ -76,7 +77,7 @@ TAGS = {
 }
 
 
-def parse(path: Path):
+def parse(path: Path, *, strict=False):
     if path.suffix.lower() not in (".html", ".htm") or not path.is_file():
         return
     with path.open("rb") as f:
@@ -84,6 +85,13 @@ def parse(path: Path):
         if b"outtray:report" not in head:
             return
         raw = head + f.read()
+    report = _parse_report(raw)
+    if strict and report is None:
+        raise ValueError(f"无法核对报告身份，暂停回收：{path}")
+    return report
+
+
+def _parse_report(raw):
     soup = BeautifulSoup(raw.decode("utf-8"), "html.parser")
     ident = soup.select_one('meta[name="outtray:id"]')
     if not (
@@ -197,7 +205,11 @@ class BundlePreview:
     fingerprint: str
 
 
-def scan_reports(root, roots):
+def scan_reports(root, roots, *, strict=False):
+    def walk_error(error):
+        if strict:
+            raise error
+
     found = defaultdict(dict)
     candidates = []
     protected = set()
@@ -205,7 +217,15 @@ def scan_reports(root, roots):
     for folder in dict.fromkeys(roots):
         if folder.resolve() != folder.absolute() or not folder.is_relative_to(root):
             continue
-        for parent, dirs, files in os.walk(folder):
+        try:
+            folder.stat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            if strict:
+                raise
+            continue
+        for parent, dirs, files in os.walk(folder, onerror=walk_error):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for name in files:
                 path = Path(parent) / name
@@ -220,13 +240,20 @@ def scan_reports(root, roots):
                     period = period_for(path)
                 try:
                     if path.suffix == ".ref":
-                        if folder == mebrew and (key := reference_id(path)):
+                        if folder != mebrew:
+                            continue
+                        key = reference_id(path)
+                        if key:
                             protected.add(key)
                             if period:
                                 candidates.append((period, key))
+                        elif strict:
+                            raise ValueError(f"无法核对日历引用，暂停回收：{path}")
                         continue
-                    parsed = parse(path)
+                    parsed = parse(path, strict=strict and folder == root / "tmp")
                 except (OSError, UnicodeError):
+                    if strict:
+                        raise
                     continue
                 if parsed:
                     key, rev, title, article = parsed
@@ -255,6 +282,33 @@ def register_snapshots(db, found):
         current[key] = rev
     conflicts = {k: list(v) for k, v in found.items() if len(v) > 1}
     return current, conflicts
+
+
+@dataclass(frozen=True)
+class TemporaryReport:
+    modified: int
+    expiry: str
+
+
+def temporary_reports(root, found):
+    temporary = {}
+    for key, entries in found.items():
+        if len(entries) != 1:
+            continue
+        path = next(iter(entries))
+        if not path.is_relative_to(root / "tmp"):
+            continue
+        bundle = root.joinpath(*path.relative_to(root).parts[:3])
+        expires = storage.expires_at(bundle)
+        try:
+            modified = path.stat().st_mtime_ns
+        except OSError:
+            modified = 0
+        label = "未登记到期时间"
+        if expires is not None:
+            label = datetime.fromtimestamp(expires).strftime("%Y-%m-%d %H:%M 到期")
+        temporary[key] = TemporaryReport(modified, label)
+    return temporary
 
 
 def removable_bundles(root, found, protected):
@@ -388,13 +442,15 @@ def create_app(
         found, candidates, protected = scan_reports(root, roots)
         current, conflicts = register_snapshots(db, found)
         bundles = {} if lan else removable_bundles(root, found, protected)
-        return current, conflicts, classify(candidates, current), bundles
+        temporary = temporary_reports(root, found)
+        periods = classify(candidates, current.keys() - temporary.keys())
+        return current, conflicts, periods, bundles, temporary
 
     if lan is None:
 
         def bundle_preview(key: str, rev: str):
             with database() as db:
-                current, _, _, bundles = discover(db)
+                current, _, _, bundles, _ = discover(db)
             if current.get(key) != rev or key not in bundles:
                 raise HTTPException(409, "报告已变化或文件夹受保护，请刷新后检查。")
             folder, identity, reports = bundles[key]
@@ -438,14 +494,14 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def shelf(
         shelf: Literal[
-            "reports", "calendar", "all", "daily", "work", "weekly"
+            "reports", "tmp", "calendar", "all", "daily", "work", "weekly"
         ] = "reports",
         day: str = "",
         week: str = "",
         month: str = "",
     ):
         with scan_lock, database() as db:
-            current, conflicts, periods, bundles = discover(db)
+            current, conflicts, periods, bundles, temporary = discover(db)
             items = [
                 dict(row)
                 for row in db.execute(
@@ -474,13 +530,13 @@ def create_app(
                 conflicts=conflicts,
                 lan=lan is not None,
                 bundles=bundles,
-                **shelves(items, periods, shelf),
+                **shelves(items, periods, shelf, temporary),
             )
 
     @app.get("/r/{key}", response_class=HTMLResponse)
     def read(key: str, v: str | None = None):
         with scan_lock, database() as db:
-            current, conflicts, periods, bundles = discover(db)
+            current, conflicts, periods, bundles, temporary = discover(db)
             if key in conflicts:
                 raise HTTPException(409, "报告 ID 冲突，请在书架查看重复路径")
             if key not in current:
@@ -506,6 +562,7 @@ def create_app(
                 }
             return template.render(
                 doc=row,
+                temporary=temporary.get(key),
                 versions=versions,
                 notes=notes,
                 current=current[key],

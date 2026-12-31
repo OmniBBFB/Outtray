@@ -84,12 +84,13 @@ function initDeletion() {
       });
       if (!response.ok) throw Error((await response.json()).detail);
       if (response.status === 200) alert((await response.json()).warning);
-      if (!el('search')) return location.replace('/');
+      if (!el('search')) return location.replace(document.querySelector('.brand').href);
       const removed = reports.map(report =>
         document.querySelector(`.card[href="/r/${report.key}"]`)?.closest('.report-row')
       ).filter(Boolean);
       for (const row of removed) row.remove();
-      for (const label of all('.shelves a:not([href="/?shelf=calendar"]) small')) {
+      const shelf = removed[0]?.dataset.shelf;
+      for (const label of all(`.shelves [data-shelf="${shelf}"] small, .shelves [data-shelf="all"] small`)) {
         label.textContent = Number(label.textContent) - removed.length;
       }
       dialog.close();

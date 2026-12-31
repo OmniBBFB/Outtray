@@ -7,15 +7,17 @@ import os
 import re
 import stat
 import subprocess
+import time
 import tomllib
 from collections import Counter
 from collections.abc import Callable
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from uuid import uuid4
 
 _MARKER = ".outtray-id"
+_LIFETIME = 7 * 24 * 60 * 60
 _AGENT = dict(
     name="agent", root="agent", skill="outtray", reader=True, identity="native"
 )
@@ -30,7 +32,7 @@ def _component(value: str) -> str:
 def handlers(root: Path) -> list[dict]:
     config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
     path = config / "outtray/handlers.toml"
-    result = [_AGENT.copy()]
+    result = [_AGENT.copy(), dict(_AGENT, name="tmp", root="tmp")]
     if path.exists():
         with path.open("rb") as f:
             entries = tomllib.load(f).get("handlers", [])
@@ -78,6 +80,14 @@ def dispatch(root: Path, workflow: str = "agent", path: Path | None = None) -> d
     raise ValueError(f"Unknown Outtray workflow: {workflow}")
 
 
+def _bundle_id(bundle: Path) -> str | None:
+    marker = bundle / _MARKER
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 34:
+        return None
+    identity = marker.read_bytes().strip()
+    return identity.decode() if re.fullmatch(b"[0-9a-f]{32}", identity) else None
+
+
 def _native_bundles(root):
     for entry in handlers(root):
         if entry["identity"] != "native":
@@ -91,13 +101,8 @@ def _native_bundles(root):
             for bundle in workspace.iterdir():
                 if bundle.is_symlink() or not bundle.is_dir():
                     continue
-                marker = bundle / _MARKER
-                if marker.is_symlink() or not marker.is_file():
-                    continue
-                if marker.stat().st_size <= 34:
-                    identity = marker.read_bytes().strip()
-                    if re.fullmatch(b"[0-9a-f]{32}", identity):
-                        yield bundle, identity.decode()
+                if identity := _bundle_id(bundle):
+                    yield bundle, identity
 
 
 def locate(root: Path, bundle_id: str) -> Path:
@@ -116,7 +121,10 @@ def agent_bundles(root: Path) -> dict[Path, str]:
     counts = Counter(bundles.values())
     valid = {}
     for folder, identity in bundles.items():
-        if folder.parent.parent != root / "agent" or counts[identity] != 1:
+        if (
+            folder.parent.parent not in (root / "agent", root / "tmp")
+            or counts[identity] != 1
+        ):
             continue
         try:
             _validate_name(folder.parent.name, folder.name)
@@ -147,10 +155,58 @@ def bundle_fingerprint(
     return digest.hexdigest()
 
 
+def _state_dir(root):
+    base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return base / "outtray" / hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+
+
+def _expiry_path(root, identity):
+    return _state_dir(root) / f"expiry-{identity}.json"
+
+
+def _registration(bundle):
+    info = bundle.stat()
+    return dict(path=str(bundle.resolve()), device=info.st_dev, inode=info.st_ino)
+
+
+def expires_at(bundle: Path) -> float | None:
+    """Copied, replaced or unregistered directories never expire automatically."""
+    try:
+        if bundle.parent.parent.name != "tmp" or bundle.resolve(strict=True) != bundle:
+            return None
+        identity = _bundle_id(bundle)
+        if not identity:
+            return None
+        path = _expiry_path(bundle.parents[2], identity)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
+            return None
+        record = json.loads(path.read_text())
+        if not isinstance(record, dict):
+            return None
+        expiry = record.pop("expires_at", None)
+        if (
+            type(expiry) not in (float, int)
+            or expiry <= 0
+            or record != _registration(bundle)
+        ):
+            return None
+        datetime.fromtimestamp(expiry)
+        return float(expiry)
+    except (OSError, ValueError, OverflowError, RecursionError):
+        return None
+
+
+def _register(root, bundle, identity):
+    record = dict(_registration(bundle), expires_at=time.time() + _LIFETIME)
+    path = _expiry_path(root, identity)
+    temp = path.with_suffix(f".{uuid4().hex}.tmp")
+    temp.write_text(json.dumps(record, ensure_ascii=False))
+    temp.replace(path)
+
+
 @contextmanager
 def _daily(root):
-    base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
-    state = base / "outtray" / hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+    state = _state_dir(root)
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = state / "today.json"
     with (state / "lock").open("a") as lock:
@@ -205,9 +261,25 @@ def _pin(root, entries, bundle):
     return link
 
 
+def renew(root: Path, bundle: Path) -> Path:
+    root, bundle = root.resolve(), bundle.absolute()
+    with _daily(root):
+        if (
+            bundle.parent.parent != root / "tmp"
+            or bundle.resolve(strict=True) != bundle
+        ):
+            raise ValueError("Expected a temporary bundle")
+        if not (identity := agent_bundles(root).get(bundle)):
+            raise ValueError("Unknown or conflicting temporary bundle")
+        _register(root, bundle, identity)
+        return bundle
+
+
 def touch_today(root: Path, bundle: Path) -> Path:
-    root, bundle = root.resolve(), bundle.resolve(strict=True)
-    dispatch(root, path=bundle)
+    root = root.resolve()
+    if dispatch(root, path=bundle)["root"] == "tmp":
+        return renew(root, bundle)
+    bundle = bundle.resolve(strict=True)
     if not bundle.is_dir() or len(bundle.relative_to(root).parts) < 2:
         raise ValueError("Expected a folder under a handler root")
     with _daily(root) as entries:
@@ -233,10 +305,10 @@ def _validate_name(workspace, name):
     date.fromisoformat(name[:10])
 
 
-def _destination(root, workspace, name):
+def _destination(root, workspace, name, *, temporary=False):
     _validate_name(workspace, name)
-    folder = root / "agent" / workspace
-    if (root / "agent").is_symlink() or folder.is_symlink():
+    folder = root / ("tmp" if temporary else "agent") / workspace
+    if folder.parent.is_symlink() or folder.is_symlink():
         raise ValueError("Destination must not traverse a symlink")
     folder.mkdir(parents=True, exist_ok=True)
     return folder / name
@@ -260,15 +332,20 @@ def trash(root: Path, resolve: Callable[[], Path]) -> None:
     try:
         with _daily(root) as entries:
             source = resolve()
-            if (
-                source.resolve(strict=True) != source
-                or source.parent.parent != root / "agent"
+            if source.resolve(strict=True) != source or source.parent.parent not in (
+                root / "agent",
+                root / "tmp",
             ):
                 raise ValueError("Bundle path changed")
+            identity = (
+                _bundle_id(source) if source.parent.parent == root / "tmp" else None
+            )
             result = subprocess.run(["gio", "trash", "--", source], capture_output=True)
             if result.returncode or os.path.lexists(source):
                 raise OSError("Could not trash bundle")
             moved = True
+            if identity:
+                _expiry_path(root, identity).unlink(missing_ok=True)
             _unpin(root, entries, source, descendants=True)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if moved:
@@ -276,13 +353,49 @@ def trash(root: Path, resolve: Callable[[], Path]) -> None:
         raise
 
 
-def create(root: Path, workspace: str, slug: str) -> Path:
+def create(root: Path, workspace: str, slug: str, *, temporary: bool = False) -> Path:
     with _daily(root) as entries:
-        bundle = _destination(root, workspace, f"{date.today()}_{_component(slug)}")
+        bundle = _destination(
+            root, workspace, f"{date.today()}_{_component(slug)}", temporary=temporary
+        )
         bundle.mkdir()
-        (bundle / _MARKER).write_text(uuid4().hex + "\n")
-        _pin(root, entries, bundle)
+        identity = uuid4().hex
+        (bundle / _MARKER).write_text(identity + "\n")
+        if temporary:
+            _register(root, bundle, identity)
+        else:
+            _pin(root, entries, bundle)
         return bundle
+
+
+def promote(
+    root: Path, bundle_id: str, workspace: str | None = None, name: str | None = None
+) -> Path:
+    with _daily(root) as entries:
+        source = locate(root, bundle_id)
+        if source.parent.parent != root / "tmp":
+            raise ValueError("Expected a temporary bundle")
+        _validate_name(source.parent.name, source.name)
+        readme = source / "README.md"
+        if (
+            readme.is_symlink()
+            or not readme.is_file()
+            or not readme.read_text().strip()
+        ):
+            raise ValueError("请先补充正式交付需要的 README.md")
+        if name is not None and name[:10] != source.name[:10]:
+            raise ValueError("转正需保留首次创建日期")
+        target = _destination(
+            root,
+            source.parent.name if workspace is None else workspace,
+            source.name if name is None else name,
+        )
+        if os.path.lexists(target):
+            raise FileExistsError(target)
+        source.rename(target)
+        _expiry_path(root, bundle_id).unlink(missing_ok=True)
+        _pin(root, entries, target)
+        return target
 
 
 def move(root: Path, bundle_id: str, workspace: str, name: str) -> Path:

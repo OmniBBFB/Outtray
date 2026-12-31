@@ -4,7 +4,7 @@
 
 在终端里点开 HTML 报告，侧栏却显示一屏源码？几天后想重新跑一遍分析，又得翻聊天记录找脚本和数据？
 
-Outtray 是为 Linux 终端用户设计的 Codex Skill。每次任务都有自己的目录，报告、脚本和数据各有一个链接。
+Outtray 是为 Linux 终端用户设计的 Codex Skill。问答与排障默认在对话中给出结论。只有用户要求文件或任务需要独立成品时才创建交付包。
 
 ## 用起来是什么样
 
@@ -18,7 +18,19 @@ Outtray 是为 Linux 终端用户设计的 Codex Skill。每次任务都有自�
 | `analyze.py` | Neovim 直接打开脚本。 |
 | `slow-requests.csv` | 新终端进入 CSV 所在目录，可以接着用命令行分析。 |
 
-当天的任务在 `~/outputs/` 顶层有快捷入口。午夜只清理快捷方式，原件留在工作空间里。在工作空间之间移动整个任务目录后，原链接仍然可用。
+## 临时交付和正式收纳
+
+“生成报告”默认进入[临时交付](http://127.0.0.1:8766/?shelf=tmp)，保留 7 天。要长期保留，可以直接说“生成正式报告”，或对已有交付说“把刚才的报告保存下来”。Agent 会补齐说明并整包转正，原 Outtray 链接继续有效。
+
+| 用途 | 命令 |
+| --- | --- |
+| 临时交付到 `~/outputs/tmp/` | `outtray create 工作空间 短名` |
+| 正式交付到 `~/outputs/agent/` | `outtray create --formal 工作空间 短名` |
+| 从现在起再保留 7 天 | `outtray renew 临时包目录` |
+| 补齐 README 后转正 | `outtray promote 包ID` |
+| 预览可回收目录 | `outtray expire --dry-run` |
+
+每天零点，Outtray 将到期的已登记临时包移入系统回收站。有批注、日历引用或身份冲突的包会跳过。阅读不续期。正式包保留顶层当日快捷入口，午夜清理旧入口，原件不动。旧版已有交付物不迁移。升级前请把需要长期保存的脚本命令改成 `outtray create --formal`。详见[收纳规则](docs/storage.md)。
 
 要清理临时报告，在[本机书架](http://127.0.0.1:8766/)的报告右侧或正文顶栏点击垃圾桶。核对文件夹路径和报告列表后再确认。**整个任务文件夹都会移到工作机的回收站**，包括同目录的其他报告、脚本和附件。[删除范围和恢复方法](docs/reader.md#删除任务文件夹)
 
@@ -42,7 +54,7 @@ Outtray 只读工作机 Codex 历史数据库里的已完成 `fileChange` 记录
 
 ## 快速开始
 
-适用于 Linux 桌面。需要 Python 3.12+、[uv](https://docs.astral.sh/uv/)、systemd 用户服务、Neovim、`xdg-open`、`xdg-terminal-exec` 和安装在 `~/.cargo/bin/dufs` 的 [dufs](https://github.com/sigoden/dufs)。推荐使用 Kitty，其他终端可运行 `outtray open 文件路径`。
+适用于 Linux 桌面。需要 Python 3.12+、[uv](https://docs.astral.sh/uv/)、systemd 用户服务、Neovim、`xdg-open`、`xdg-terminal-exec`、用于回收的 `gio` 和安装在 `~/.cargo/bin/dufs` 的 [dufs](https://github.com/sigoden/dufs)。推荐使用 Kitty，其他终端可运行 `outtray open 文件路径`。
 
 安装器会更新用户级 Codex 指令、安装 Skill 和命令，并为 Kitty 配置链接分发。两个本地服务使用 `127.0.0.1:8766` 和 `8767`。**本机其他进程可以读取预览内容，包括归档文件。**
 
@@ -60,7 +72,7 @@ python3 install/install.py
 在仓库根目录运行一次。确保 `~/.local/bin` 在 PATH 中。
 
 ```sh
-bundle=$(outtray create general guide) &&
+bundle=$(outtray create --formal general guide) &&
   cp examples/guide.html "$bundle/index.html" &&
   printf '# 使用指南\n\n[阅读入口](index.html)\n' > "$bundle/README.md" &&
   outtray check "$bundle/index.html" &&

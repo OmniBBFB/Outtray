@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -47,6 +48,10 @@ def link(root: Path, path: Path) -> str:
     if handler["reader"] and (key := report_id(path)):
         return f"{BASE}/r/{key}"
     return opener.make_url(root, path)
+
+
+def data_home() -> Path:
+    return Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "outtray"
 
 
 def reader_roots(root: Path) -> list[Path]:
@@ -94,7 +99,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path.home() / "outputs")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, fields in {
-        "create": "workspace slug",
+        "renew": "path",
         "move": "identifier workspace name",
         "locate": "identifier",
         "touch": "path",
@@ -108,6 +113,18 @@ def main():
         sub = commands.add_parser(name)
         for field in fields.split():
             sub.add_argument(field, type=Path if field == "path" else str)
+    create = commands.add_parser("create", help="创建临时交付包，默认保留 7 天")
+    create.add_argument("workspace")
+    create.add_argument("slug")
+    create.add_argument(
+        "--formal", action="store_true", help="创建长期保留的正式交付包"
+    )
+    promote = commands.add_parser("promote", help="补齐 README 后将临时包转正")
+    promote.add_argument("identifier", help="临时包的 .outtray-id")
+    promote.add_argument("--workspace")
+    promote.add_argument("--name", help="含原创建日期的新目录名")
+    expiry = commands.add_parser("expire", help="将已登记的到期临时包移入系统回收站")
+    expiry.add_argument("--dry-run", action="store_true", help="仅列出可回收目录")
     links = commands.add_parser("link")
     links.add_argument("path", nargs="?", help="文件路径，使用 --diff 时可指定会话 ID")
     links.add_argument("--diff", action="store_true", help="本机 Codex 按轮 Diff")
@@ -132,10 +149,7 @@ def main():
         case "serve" | "serve-lan":
             import uvicorn
 
-            data = (
-                Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
-                / "outtray"
-            )
+            data = data_home()
             if a.command == "serve-lan":
                 from .lan import LanAccess
                 from .lan_config import PORT, load
@@ -161,7 +175,15 @@ def main():
                 )
             return
         case "create":
-            value = storage.create(root, a.workspace, a.slug)
+            value = storage.create(root, a.workspace, a.slug, temporary=not a.formal)
+        case "renew":
+            value = storage.renew(root, a.path)
+        case "promote":
+            value = storage.promote(root, a.identifier, a.workspace, a.name)
+        case "expire":
+            from .expiry import expire
+
+            value = expire(root, reader_roots(root), data_home(), dry_run=a.dry_run)
         case "move":
             value = storage.move(root, a.identifier, a.workspace, a.name)
         case "locate":
@@ -218,5 +240,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, sqlite3.Error) as exc:
         sys.exit(f"outtray: {exc}")

@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="/ui/icon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% set shelves = {'reports': '普通报告', 'calendar': '日报与周报', 'all': '全部'} %}
+{% set shelves = {'reports': '普通报告', 'tmp': '临时交付', 'calendar': '日报与周报', 'all': '全部'} %}
 <title>{% if doc %}{{ doc.title }} · {% elif shelf != 'reports' %}{{ shelves[shelf] }} · {% endif %}Outtray Reader</title>
 <link rel="stylesheet" href="/ui/reader.css">
 {% set study = doc and 'data-study=' in doc.html %}
@@ -38,7 +38,7 @@
 </div>
 {% endmacro %}
 <header>
-<a href="/" class="brand">◩　Outtray <em>Reader</em></a>
+<a href="{{ '/?shelf=tmp' if temporary else '/' }}" class="brand">◩　Outtray <em>Reader</em></a>
 {% if doc %}
 <select id="revision" aria-label="报告版本">
 {% for v in versions %}<option value="{{ v.rev }}" {{ 'selected' if v.rev == doc.rev }}>{{ '当前 · ' if v.rev == current }}{{ v.created }} · {{ v.rev[:7] }}</option>{% endfor %}
@@ -59,23 +59,27 @@
 <h1>报告书架</h1>
 <div class="shelves" role="navigation" aria-label="报告分类">
 {% for key, label in shelves.items() %}
-<a href="{{ '/' if key == 'reports' else '/?shelf=' ~ key }}"{% if shelf == key %} aria-current="page"{% endif %}>{{ label }} <small>{{ counts[key] }}</small></a>
+<a data-shelf="{{ key }}" href="{{ '/' if key == 'reports' else '/?shelf=' ~ key }}"{% if shelf == key %} aria-current="page"{% endif %}>{{ label }} <small>{{ counts[key] }}</small></a>
 {% endfor %}
 </div>
 {% if shelf == 'calendar' %}
 {% include 'calendar.html' %}
 {% else %}
+{% if shelf == 'tmp' %}
+<p>临时报告默认保留 7 天，到期后整包移入回收站。有批注的整包暂停回收。</p>
+{% endif %}
 <input id="search" type="search" placeholder="按标题或日期查找报告　/" aria-label="搜索标题或日期">
 {% for key, paths in conflicts.items() %}
 <details open><summary>报告 ID 重复 · {{ key }}</summary>{% for p in paths %}<div>{{ p }}</div>{% endfor %}</details>
 {% endfor %}
 {% macro cards(entries) %}
 {% for item in entries %}
-<div class="report-row">
+<div class="report-row" data-shelf="{{ 'tmp' if item.temporary else 'reports' }}">
 <a class="card" href="/r/{{ item.report }}">
 {% if item.period %}<small class="period">{{ item.period }}</small>
 {% else %}<small>{{ item.created[:10] }}</small>{% endif %}
-<strong>{{ item.title.removeprefix(item.period ~ ' ') if item.period else item.title }}</strong>
+<div><strong>{{ item.title.removeprefix(item.period ~ ' ') if item.period else item.title }}</strong>
+{% if item.temporary %}<small class="expiry">临时交付 · {{ item.temporary.expiry }}</small>{% endif %}</div>
 <small>{{ (item.fraction*100)|round|int }}%　↗</small>
 </a>
 {{ delete_button(item) }}
@@ -83,7 +87,7 @@
 {% endfor %}
 {% endmacro %}
 {{ cards(items) }}
-<p id="empty-shelf"{% if items %} hidden{% endif %}>尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。</p>
+<p id="empty-shelf"{% if items %} hidden{% endif %}>{% if shelf == 'tmp' %}暂无临时报告。{% else %}尚未收录报告。将符合 Outtray Reader 协议的 HTML 保存到已注册目录，刷新即可。{% endif %}</p>
 <p id="no-matches" hidden>没有匹配的报告。可以换个关键词，或到“全部”中搜索。</p>
 {% endif %}
 </main>
@@ -99,6 +103,7 @@
 </nav>
 <article id="report"{% if series and series.kind == 'daily' %} data-daily="{{ series.period }}"{% endif %}>
 <small>{{ doc.created }}　/　{{ '当前版本' if doc.rev == current else '历史版本' }}</small>
+{% if temporary %}<small class="expiry"><a href="/?shelf=tmp">临时交付</a> · {{ temporary.expiry }} · 有批注的整包暂停回收</small>{% endif %}
 <h1>{{ doc.title }}</h1>
 {{ doc.html | safe }}
 {% if series %}{{ chronology() }}{% endif %}

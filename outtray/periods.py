@@ -55,17 +55,24 @@ def classify(candidates, current):
     }
 
 
-def shelves(items, periods, shelf):
+def shelves(items, periods, shelf, temporary):
     reports = []
+    drafts = []
     for item in items:
         period = periods.get(item["report"])
         if period:
             item["period"] = period.label
+        elif item["report"] in temporary:
+            item["temporary"] = temporary[item["report"]]
+            drafts.append(item)
         else:
             reports.append(item)
+    drafts.sort(key=lambda item: item["temporary"].modified, reverse=True)
     return dict(
-        counts=dict(reports=len(reports), calendar=len(periods), all=len(items)),
-        items={"reports": reports, "calendar": [], "all": items}[shelf],
+        counts=dict(
+            reports=len(reports), tmp=len(drafts), calendar=len(periods), all=len(items)
+        ),
+        items={"reports": reports, "tmp": drafts, "calendar": [], "all": items}[shelf],
     )
 
 

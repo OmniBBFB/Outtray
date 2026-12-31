@@ -58,6 +58,7 @@ dialog::backdrop{background:#14292966}
 .shelves a[aria-current],.shelves a:hover{color:var(--accent);border-color:currentColor;font-weight:600}
 #date-toc summary{cursor:pointer;color:var(--accent)}
 .period{color:var(--accent);font-weight:bold}
+.expiry{display:block;color:#945019;letter-spacing:0}
 .chronology{font:14px/1.6 system-ui;text-align:center;border-bottom:1px solid var(--line)}
 .chronology>:first-child{text-align:left}
 .chronology>:last-child{text-align:right}
@@ -71,7 +72,7 @@ article>.chronology{margin-top:48px;border-top:1px solid var(--line)}
  .reading>.chronology{margin-bottom:20px}
  .shelf{padding:32px 5vw}
  .card:not([hidden]){display:grid;grid-template-columns:1fr auto;gap:6px;padding:16px 0}
- .card strong{grid-column:1/-1;grid-row:2}
+ .card strong,.report-row .card>div{grid-column:1/-1;grid-row:2}
  .shelves{font-size:14px}
 }
 @media(max-width:540px){
